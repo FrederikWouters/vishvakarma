@@ -12,8 +12,12 @@ import { sameLabelName } from "./labels";
 // in its state, and the order SHOWN, which is groupClaudeLast of it. Positions
 // are always "before ticket X" or null = at the end, so they need no translation
 // between the two.
+//
+// A label filter can hide tickets (VSK-49). Positions are then chosen among the
+// visible tickets, but plans always start from the full column: the reorder
+// endpoint moves tickets that are missing from a save to the end.
 
-type OrderedTicket = { id: string; columnId: string; labels: { name: string }[] };
+type OrderedTicket = { id: string; columnId: string; labels: { id?: string; name: string }[] };
 type OrderedColumn = { id: string; name: string; tickets: OrderedTicket[] };
 
 /** What a drag or Move changes: the new board state and the lists to save. */
@@ -37,6 +41,9 @@ export function computeDropBeforeId(
 ): string | null {
   return cards.find((c) => pointerY <= c.top + c.height / 2)?.id ?? null;
 }
+
+type IsVisible = (ticket: OrderedTicket) => boolean;
+const everything: IsVisible = () => true;
 
 // The tickets always come from the same board, so the column type stays the same.
 const withTickets = <C extends OrderedColumn>(column: C, tickets: OrderedTicket[]): C => ({
@@ -67,13 +74,15 @@ export function limitDropPosition(
 /**
  * Drop a ticket into a column before `beforeId`. The target column takes the
  * order shown; a different source column keeps its stored order. Returns null
- * when nothing changes, e.g. when the ticket stays where it is shown.
+ * when nothing changes, e.g. when the ticket stays where it is shown among the
+ * visible tickets.
  */
 export function planDrop<C extends OrderedColumn>(
   columns: C[],
   ticketId: string,
   toColumnId: string,
-  beforeId: string | null
+  beforeId: string | null,
+  isVisible: IsVisible = everything
 ): ReorderPlan<C> | null {
   const from = columns.find((c) => c.tickets.some((t) => t.id === ticketId));
   const to = columns.find((c) => c.id === toColumnId);
@@ -82,11 +91,14 @@ export function planDrop<C extends OrderedColumn>(
 
   const shown = groupClaudeLast(to.tickets, to.name);
   const others = shown.filter((t) => t.id !== ticketId);
-  const target = limitDropPosition(others, moved, beforeId, to.name);
+  // First the place of the gap, among the visible tickets; then the real one.
+  const gap = limitDropPosition(others.filter(isVisible), moved, beforeId, to.name);
   if (from === to) {
-    const next = shown[shown.findIndex((t) => t.id === ticketId) + 1]?.id ?? null;
-    if (beforeId === ticketId || target === next) return null;
+    const after = shown.slice(shown.findIndex((t) => t.id === ticketId) + 1);
+    const next = after.find(isVisible)?.id ?? null;
+    if (beforeId === ticketId || gap === next) return null;
   }
+  const target = limitDropPosition(others, moved, gap, to.name);
 
   const at = target ? others.findIndex((t) => t.id === target) : others.length;
   others.splice(at, 0, { ...moved, columnId: to.id });
@@ -102,25 +114,32 @@ export function planDrop<C extends OrderedColumn>(
 }
 
 /**
- * Move a ticket past the neighbour shown above or below it. Returns null at an
- * end of the column or at the border between the groups. Powers the ⋯-menu "Move
- * up"/"Move down" items — the non-drag, keyboard-reachable reorder path required
- * by WCAG 2.5.7 (Dragging Movements).
+ * Move a ticket directly past the nearest visible one above or below it, and so
+ * also past the hidden tickets in between. Returns null at an end of the column
+ * or at the border between the groups. Powers the ⋯-menu "Move up"/"Move down"
+ * items — the non-drag, keyboard-reachable reorder path required by WCAG 2.5.7
+ * (Dragging Movements).
  */
 export function planMove<C extends OrderedColumn>(
   columns: C[],
   columnId: string,
   ticketId: string,
-  dir: "up" | "down"
+  dir: "up" | "down",
+  isVisible: IsVisible = everything
 ): ReorderPlan<C> | null {
   const column = columns.find((c) => c.id === columnId);
   if (!column) return null;
   const shown = groupClaudeLast(column.tickets, column.name);
   const idx = shown.findIndex((t) => t.id === ticketId);
-  const other = dir === "up" ? idx - 1 : idx + 1;
-  if (idx < 0 || !shown[other]) return null;
-  if (column.name !== CLOSED_COLUMN && isClaude(shown[idx]) !== isClaude(shown[other])) return null;
-  [shown[idx], shown[other]] = [shown[other], shown[idx]];
+  if (idx < 0) return null;
+  const [moved] = shown.splice(idx, 1);
+  const other =
+    dir === "up"
+      ? shown.slice(0, idx).findLastIndex(isVisible)
+      : shown.findIndex((t, i) => i >= idx && isVisible(t));
+  if (other < 0) return null;
+  if (column.name !== CLOSED_COLUMN && isClaude(moved) !== isClaude(shown[other])) return null;
+  shown.splice(dir === "up" ? other : other + 1, 0, moved);
   return {
     columns: columns.map((c) => (c === column ? withTickets(c, shown) : c)),
     saves: [{ columnId, orderedIds: shown.map((t) => t.id) }],

@@ -5,7 +5,8 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { prisma } from "@/lib/db";
 import { GLOBAL_LABELS_PROJECT_KEY } from "@/lib/boards";
-import { resolveLabelId } from "@/lib/labels";
+import { addLabels, resolveLabelId } from "@/lib/labels";
+import { boardHref } from "@/lib/boards";
 import { POST as createTicket } from "@/app/api/tickets/route";
 
 // The test files share one database; leave no global label behind.
@@ -86,5 +87,27 @@ describe("resolveLabelId — the label in the board address (VSK-49 FR5/FR6)", (
       expect(resolveLabelId(labels, value)).toBeNull();
     }
     expect(resolveLabelId([], "l1")).toBeNull();
+  });
+});
+
+describe("addLabels — the filter list after a ticket is saved (VSK-49 FR4)", () => {
+  const l = (name: string) => ({ id: name.toLowerCase(), name });
+
+  it("adds only missing labels, sorted by name regardless of case", () => {
+    const list = [l("Bug"), l("KidLock")];
+    expect(addLabels(list, [l("Bug"), l("claude")]).map((x) => x.name)).toEqual([
+      "Bug",
+      "claude",
+      "KidLock",
+    ]);
+    expect(addLabels(list, [l("Bug")])).toBe(list);
+  });
+});
+
+describe("boardHref (VSK-49 FR5)", () => {
+  it("adds the label only when there is one", () => {
+    expect(boardHref("p", "analysis")).toBe("/projects/p/board/analysis");
+    expect(boardHref("p", "analysis", null)).toBe("/projects/p/board/analysis");
+    expect(boardHref("p", "acceptance", "l1")).toBe("/projects/p/board/acceptance?label=l1");
   });
 });

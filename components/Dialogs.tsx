@@ -13,6 +13,7 @@ import { trapTab } from "./focusTrap";
 
 type PromptOpts = {
   title: string;
+  message?: string;
   label?: string;
   placeholder?: string;
   initial?: string;
@@ -87,6 +88,8 @@ function DialogHost({ state, close }: { state: DialogState; close: () => void })
   const confirmRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const inputId = useId();
+  const messageId = useId();
 
   function cancel() {
     if (state.kind === "prompt") state.resolve(null);
@@ -136,8 +139,19 @@ function DialogHost({ state, close }: { state: DialogState; close: () => void })
 
         {state.kind === "prompt" && (
           <>
-            {state.opts.label && <label className="modal-label">{state.opts.label}</label>}
+            {state.opts.message && (
+              <p className="dialog-message" id={messageId}>
+                {state.opts.message}
+              </p>
+            )}
+            {state.opts.label && (
+              <label className="modal-label" htmlFor={inputId}>
+                {state.opts.label}
+              </label>
+            )}
             <input
+              id={inputId}
+              aria-describedby={state.opts.message ? messageId : undefined}
               ref={inputRef}
               className="modal-input"
               value={value}

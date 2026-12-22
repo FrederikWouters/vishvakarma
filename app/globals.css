@@ -165,14 +165,60 @@ main {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: 16px;
   border-bottom: 1px solid var(--border);
 }
 
 .board-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
+}
+
+/* Label filter (VSK-49) */
+.board-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.board-filter select {
+  min-width: 0;
+  max-width: 260px;
+  height: 34px;
+  padding: 0 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+}
+.board-filter select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.board-filter-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Dropdown */
@@ -1185,4 +1231,34 @@ body.board-dragging {
 .btn-sm {
   font-size: 12px;
   padding: 4px 10px;
+}
+
+/* ── Narrow screens (VSK-49) ───────────────────────────────────── */
+/* The sidebar's fixed width leaves no room for the content on a phone, so it
+   goes above the content (WCAG 1.4.10 reflow). */
+@media (max-width: 720px) {
+  .shell {
+    flex-direction: column;
+  }
+  .sidebar {
+    flex: none;
+    max-height: 40vh;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+  main {
+    padding: 16px;
+  }
+  /* The three tabs fit on one line at 360px. */
+  .board-tab {
+    padding: 8px 10px;
+  }
+  /* 16px text keeps iOS from zooming in on focus. */
+  .board-filter,
+  .board-filter select {
+    font-size: 16px;
+  }
+  .board-filter select {
+    height: 44px;
+  }
 }

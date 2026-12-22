@@ -186,6 +186,73 @@ describe("planMove (⋯-menu Move up/down)", () => {
   });
 });
 
+// VSK-49: a label filter hides tickets, but every save holds the full column.
+// Hidden tickets are written as h, i, j (ordinary) and H, I, J (Claude).
+describe("planDrop and planMove with hidden tickets", () => {
+  const isVisible = (t: { id: string }) => !/[hij]/i.test(t.id);
+  const drop = (name: string, ids: string, id: string, before: string | null) =>
+    planDrop([col(name, ids)], id, name, before, isVisible)?.saves[0].orderedIds.join("") ?? null;
+  const move = (name: string, ids: string, id: string, dir: "up" | "down") =>
+    planMove([col(name, ids)], name, id, dir, isVisible)?.saves[0].orderedIds.join("") ?? null;
+
+  it("a drag saves every ticket, hidden ones included, in the order shown", () => {
+    expect(drop("Open", "HahbiXcj", "c", "a")).toBe("cahbijHX");
+  });
+
+  it("lands directly above the visible ticket it is dropped on", () => {
+    expect(drop("Open", "ahibc", "c", "b")).toBe("ahicb");
+    expect(drop("Open", "ahibc", "a", "c")).toBe("hibac");
+    expect(drop("Open", "ahbic", "c", "b")).toBe("ahcbi");
+  });
+
+  it("at the end lands at the end of the ticket's own group", () => {
+    expect(drop("Open", "abhHX", "a", null)).toBe("bhaHX");
+    expect(drop("Open", "abhHX", "a", "X")).toBe("bhaHX");
+    expect(drop("Open", "abhHI", "a", null)).toBe("bhaHI"); // all Claude tickets hidden
+    expect(drop("Open", "aXYH", "X", null)).toBe("aYHX");
+  });
+
+  it("drops anywhere in Closed", () => {
+    expect(drop("Closed", "aXhbH", "a", null)).toBe("XhbHa");
+    expect(drop("Closed", "aHhXb", "b", "X")).toBe("aHhbX");
+  });
+
+  it("does nothing when dropped in the same place among the visible tickets", () => {
+    expect(drop("Open", "ahbiXH", "a", "b")).toBeNull();
+    expect(drop("Open", "ahbiXH", "a", "a")).toBeNull();
+    expect(drop("Open", "ahbiXH", "b", null)).toBeNull();
+    expect(drop("Open", "ahbiXH", "X", null)).toBeNull();
+    expect(drop("Open", "hai", "a", null)).toBeNull();
+  });
+
+  it("between columns: both lists are complete, also in a column that looks empty", () => {
+    const plan = planDrop(
+      [col("Open", "Hahb"), col("Analysing", "iJj")],
+      "a",
+      "Analysing",
+      null,
+      isVisible
+    )!;
+    expect(plan.saves).toEqual([
+      { columnId: "Analysing", orderedIds: [..."ijaJ"] },
+      { columnId: "Open", orderedIds: [..."Hhb"] },
+    ]);
+  });
+
+  it("Move passes the hidden tickets and saves every ticket", () => {
+    expect(move("Open", "ahibH", "b", "up")).toBe("bahiH");
+    expect(move("Open", "ahibjcH", "a", "down")).toBe("hibajcH");
+    expect(move("Open", "aXHIY", "X", "down")).toBe("aHIYX");
+  });
+
+  it("Move stops when no visible ticket of the same group is left", () => {
+    expect(move("Open", "hab", "a", "up")).toBeNull();
+    expect(move("Open", "abhX", "b", "down")).toBeNull();
+    expect(move("Open", "aHX", "X", "up")).toBeNull();
+    expect(move("Closed", "abhX", "b", "down")).toBe("ahXb");
+  });
+});
+
 describe("autoScrollDir (edge proximity)", () => {
   // Range 0..1000, band 48.
   it("scrolls toward the start near the start edge", () => {

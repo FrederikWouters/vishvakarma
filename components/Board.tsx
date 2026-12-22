@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
-import { BOARDS, CANCELLED_COLUMN } from "@/lib/boards";
+import { BOARDS, boardHref, CANCELLED_COLUMN } from "@/lib/boards";
 // The ticket modal pulls in the whole TipTap/RichText editor (~150 kB of JS).
 // The board itself never needs it until a card is opened, so load it lazily:
 // this keeps the editor out of the board route's first-load bundle and only
@@ -12,6 +12,7 @@ import { BOARDS, CANCELLED_COLUMN } from "@/lib/boards";
 const TicketModal = dynamic(() => import("./TicketModal"), { ssr: false });
 import { useDialogs } from "./Dialogs";
 import { computeExcerpt } from "@/lib/html";
+import { addLabels } from "@/lib/labels";
 import { LIMITS } from "@/lib/limits";
 import {
   autoScrollDir,
@@ -106,6 +107,8 @@ export default function Board({
   projectKey,
   board,
   sequence,
+  labels,
+  initialLabelId,
   initialColumns,
 }: {
   projectId: string;
@@ -121,6 +124,22 @@ export default function Board({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [modalTicketId, setModalTicketId] = useState<string | null>(null);
   const dialogs = useDialogs();
+
+  // Label filter (VSK-49). It only hides tickets when drawing; `columns` always
+  // holds all of them, because every save must contain the full column.
+  const [filterLabels, setFilterLabels] = useState<Label[]>(labels);
+  const [filterId, setFilterId] = useState<string | null>(initialLabelId);
+  const filterRef = useRef<HTMLSelectElement | null>(null);
+  const filterLabel = filterLabels.find((l) => l.id === filterId);
+  const isVisible = (t: { labels: { id?: string }[] }) =>
+    !filterId || t.labels.some((l) => l.id === filterId);
+
+  function changeFilter(labelId: string | null) {
+    setFilterId(labelId);
+    // Next.js keeps its router in step with replaceState. No request to the
+    // server and no extra step in the browser history.
+    window.history.replaceState(null, "", boardHref(projectId, board, labelId));
+  }
 
   // Drag visuals (drive rendering).
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -145,6 +164,7 @@ export default function Board({
   async function addTicket(columnId: string) {
     const title = await dialogs.prompt({
       title: "Add ticket",
+      message: filterLabel && `The board is filtered. This ticket gets the label "${filterLabel.name}".`,
       label: "Ticket title",
       placeholder: "What needs doing?",
       confirmText: "Add",
@@ -158,7 +178,11 @@ export default function Board({
       const res = await fetch("/api/tickets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ columnId, title: title.trim() }),
+        body: JSON.stringify({
+          columnId,
+          title: title.trim(),
+          labelIds: filterId ? [filterId] : undefined,
+        }),
       });
       if (res.ok) created = await res.json();
     } catch {
@@ -171,7 +195,7 @@ export default function Board({
       });
       return;
     }
-    // The create endpoint returns a Prisma Ticket (with description, no labels).
+    // The create endpoint returns a Prisma Ticket (with description and labels).
     // Map to the board type: set excerpt to null (new tickets have no content),
     // drop description so it never enters board state.
     const ticket: Ticket = {
@@ -181,11 +205,21 @@ export default function Board({
       order: created.order,
       number: created.number,
       columnId: created.columnId,
-      labels: [],
+      labels: created.labels.map(({ id, name, color }: Label) => ({ id, name, color })),
     };
     setColumns((prev) =>
       prev.map((c) => (c.id === columnId ? { ...c, tickets: [...c.tickets, ticket] } : c))
     );
+    if (filterId && !isVisible(ticket)) {
+      // The label was deleted or made unavailable in the meantime. Show all
+      // tickets, so the new one does not seem lost.
+      setFilterLabels((prev) => prev.filter((l) => l.id !== filterId));
+      changeFilter(null);
+      dialogs.alert({
+        title: "Ticket added without a label",
+        message: `The label "${filterLabel?.name}" is no longer available. The board shows all tickets again.`,
+      });
+    }
   }
 
   function updateTicket(updated: Ticket, newColumnId?: string) {
@@ -250,14 +284,14 @@ export default function Board({
   // the render in which the drag started.
   function dropTicket(ticketId: string, toColumnId: string, beforeId: string | null) {
     const current = columnsRef.current;
-    const plan = planDrop(current, ticketId, toColumnId, beforeId);
+    const plan = planDrop(current, ticketId, toColumnId, beforeId, isVisible);
     if (plan) applyPlan(plan, current);
   }
 
   // Non-drag reorder within a lane (⋯-menu Move up/down) — the keyboard-reachable
   // alternative to dragging required by WCAG 2.5.7.
   async function moveTicketWithin(columnId: string, ticketId: string, dir: "up" | "down") {
-    const plan = planMove(columns, columnId, ticketId, dir);
+    const plan = planMove(columns, columnId, ticketId, dir, isVisible);
     if (!plan) return;
     // The menu closes with the move; give focus back to its button (WCAG 2.4.3).
     const focusOptions = () =>
@@ -381,7 +415,7 @@ export default function Board({
         return { id: card.dataset.ticketId!, top, height };
       });
     const before = limitDropPosition(
-      groupClaudeLast(col.tickets, col.name).filter((t) => t.id !== draggedId),
+      groupClaudeLast(col.tickets, col.name).filter((t) => t.id !== draggedId && isVisible(t)),
       dragged,
       computeDropBeforeId(y, cards),
       col.name
@@ -561,6 +595,9 @@ export default function Board({
     ? columns.flatMap((c) => c.tickets).find((t) => t.id === drag.ticketId) ?? null
     : null;
 
+  const allTickets = columns.flatMap((c) => c.tickets);
+  const visibleCount = allTickets.filter(isVisible).length;
+
   return (
     <>
       <div className="board-toolbar">
@@ -568,14 +605,52 @@ export default function Board({
           {BOARDS.map((b) => (
             <a
               key={b.slug}
-              href={`/projects/${projectId}/board/${b.slug}`}
+              href={boardHref(projectId, b.slug, filterId)}
+              aria-current={b.slug === board ? "page" : undefined}
               className={`board-tab${b.slug === board ? " active" : ""}`}
             >
               {b.label}
             </a>
           ))}
         </nav>
+        <label className="board-filter">
+          <span>Label</span>
+          {/* autoComplete off: Firefox can otherwise restore an old choice on
+              reload that no longer matches the address. */}
+          <select
+            ref={filterRef}
+            autoComplete="off"
+            value={filterId ?? ""}
+            onChange={(e) => changeFilter(e.target.value || null)}
+          >
+            <option value="">All labels</option>
+            {filterLabels.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
+      <div role="status" className="visually-hidden">
+        {filterId
+          ? `${visibleCount} of ${allTickets.length} tickets shown`
+          : `All ${allTickets.length} tickets shown`}
+      </div>
+      {filterLabel && visibleCount === 0 && (
+        <div className="board-filter-empty">
+          <span>{`No tickets on this board have the label "${filterLabel.name}".`}</span>
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              changeFilter(null);
+              filterRef.current?.focus();
+            }}
+          >
+            Show all
+          </button>
+        </div>
+      )}
 
       <div className="board" ref={boardRef}>
         {columns.map((col) => (
@@ -586,10 +661,14 @@ export default function Board({
           >
             <div className="column-title">
               <span>{col.name}</span>
-              <span className="column-count">{col.tickets.length}</span>
+              <span className="column-count">
+                {filterId
+                  ? `${col.tickets.filter(isVisible).length} of ${col.tickets.length}`
+                  : col.tickets.length}
+              </span>
             </div>
 
-            {groupClaudeLast(col.tickets, col.name).map((t) => {
+            {groupClaudeLast(col.tickets, col.name).filter(isVisible).map((t) => {
               const isDragged = drag?.ticketId === t.id;
               const showGap = !!drag && overCol === col.id && dropBeforeId === t.id;
               return (
@@ -629,8 +708,8 @@ export default function Board({
                         const prev = prevColumn(t.columnId);
                         const next = nextColumn(t.columnId);
                         const open = openMenuId === t.id;
-                        const canUp = open && !!planMove(columns, col.id, t.id, "up");
-                        const canDown = open && !!planMove(columns, col.id, t.id, "down");
+                        const canUp = open && !!planMove(columns, col.id, t.id, "up", isVisible);
+                        const canDown = open && !!planMove(columns, col.id, t.id, "down", isVisible);
                         return (
                           <>
                             <button
@@ -793,6 +872,7 @@ export default function Board({
                 labels: updated.labels ?? t.labels,
               };
               updateTicket(boardTicket, newColumnId);
+              setFilterLabels((prev) => addLabels(prev, boardTicket.labels));
             }}
           />
         );

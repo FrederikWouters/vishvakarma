@@ -91,6 +91,8 @@ export default function Sidebar({ projects }: { projects: SidebarProject[] }) {
                   {BOARDS.map((b) => {
                     const href = `/projects/${p.id}/board/${b.slug}`;
                     const active = pathname === href;
+                    // A plain link on purpose: it loads the page again, so the
+                    // board's label filter starts empty (VSK-49).
                     return (
                       <a key={b.slug} href={href} className={`sidebar-board${active ? " active" : ""}`}>
                         {b.label}

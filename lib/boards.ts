@@ -20,6 +20,12 @@ export function boardLabel(slug: string): string {
   return BOARDS.find((b) => b.slug === slug)?.label ?? slug;
 }
 
+/** Address of a board, optionally filtered by a label (VSK-49). */
+export function boardHref(projectId: string, board: string, labelId?: string | null): string {
+  const query = labelId ? `?label=${encodeURIComponent(labelId)}` : "";
+  return `/projects/${projectId}/board/${board}${query}`;
+}
+
 // Default column set for a new project, in order. Each column belongs to one board.
 export const DEFAULT_COLUMNS: { name: string; board: BoardSlug }[] = [
   { name: "Open", board: "analysis" },

@@ -24,3 +24,10 @@ export function resolveLabelId(
 ): string | null {
   return labels.find((l) => l.id === requested)?.id ?? null;
 }
+
+/** Add labels the list does not have yet, sorted by name. */
+export function addLabels<T extends { id: string; name: string }>(list: T[], extra: T[]): T[] {
+  const missing = extra.filter((l) => !list.some((x) => x.id === l.id));
+  if (missing.length === 0) return list;
+  return [...list, ...missing].sort((a, b) => a.name.localeCompare(b.name, "en"));
+}
