@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { availableLabelsWhere } from "@/lib/labels";
 import { LIMITS } from "@/lib/limits";
 import { stripDangerousHtml } from "@/lib/html";
 import { revalidateBoards, revalidateHome, revalidateSettings } from "@/lib/revalidate";
@@ -52,21 +53,29 @@ export async function PATCH(
       { status: 400 }
     );
   }
-  // Replace the ticket's label set with exactly the given ids.
-  if (Array.isArray(body?.labelIds)) {
-    const ids: string[] = body.labelIds.filter(
-      (v: unknown): v is string => typeof v === "string"
-    );
-    data.labels = { set: ids.map((id) => ({ id })) };
-  }
+  const labelIds: string[] | undefined = Array.isArray(body?.labelIds)
+    ? body.labelIds.filter((v: unknown): v is string => typeof v === "string")
+    : undefined;
 
-  if (Object.keys(data).length === 0) {
+  if (Object.keys(data).length === 0 && !labelIds) {
     return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
   }
 
   const existing = await prisma.ticket.findUnique({ where: { id } });
   if (!existing) {
     return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
+  }
+
+  // Replace the ticket's label set with the given ids. Ids its project can't use
+  // are ignored: a modal left open may still hold a label that was deleted or
+  // switched back to local in another project (VSK-48).
+  if (labelIds) {
+    data.labels = {
+      set: await prisma.label.findMany({
+        where: { id: { in: labelIds }, ...availableLabelsWhere(existing.projectId) },
+        select: { id: true },
+      }),
+    };
   }
 
   // Moving to a different column without an explicit order: append to the end

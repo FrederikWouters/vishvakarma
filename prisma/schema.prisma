@@ -18,11 +18,14 @@ model Project {
   labels    Label[]
 }
 
-// A tag/label, scoped to a project, that can be attached to many tickets.
+// A tag/label, scoped to a project unless global, that can be attached to many tickets.
 model Label {
   id        String   @id @default(cuid())
   name      String
   color     String   @default("#6b7280")
+  // A global label is available in every project and always belongs to the VSK
+  // project (GLOBAL_LABELS_PROJECT_KEY in lib/boards.ts) (VSK-48).
+  isGlobal  Boolean  @default(false)
   projectId String
   project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   tickets   Ticket[]

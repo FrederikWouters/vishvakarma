@@ -27,6 +27,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaClient, Prisma } from "@prisma/client";
+import { availableLabelsWhere, sameLabelName } from "../lib/labels";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -253,6 +254,14 @@ async function cmdLabelCreate(flags: Record<string, string>) {
   if (!flags.project) die("error: label-create needs --project KEY");
   if (!flags.name) die("error: label-create needs --name");
   const proj = await findProject(flags.project);
+  // A local label may not share a global label's name, and the global label
+  // itself is only changed in Settings (VSK-48).
+  const globals = await prisma.label.findMany({ where: { isGlobal: true } });
+  const globalMatch = globals.find((l) => sameLabelName(l.name, flags.name));
+  if (globalMatch) {
+    console.log(`'${globalMatch.name}' already exists as a global label; nothing changed`);
+    return;
+  }
   const color = flags.color ?? "#6b7280";
   const label = await prisma.label.upsert({
     where: { projectId_name: { projectId: proj.id, name: flags.name } },
@@ -273,10 +282,9 @@ async function cmdLabelApply(positional: string[], flags: Record<string, string>
       where: { projectId: proj.id, number: Number(m[2]) },
     });
     if (!ticket) die(`error: no ticket ${proj.key}-${m[2]}`);
-    const label = await prisma.label.findFirst({
-      where: { projectId: proj.id, name: { equals: flags.label, mode: "insensitive" } },
-    });
-    if (!label) die(`error: no label '${flags.label}' on project ${proj.key}`);
+    const labels = await prisma.label.findMany({ where: availableLabelsWhere(proj.id) });
+    const label = labels.find((l) => sameLabelName(l.name, flags.label));
+    if (!label) die(`error: no label '${flags.label}' on project ${proj.key} and no global label with that name`);
     await prisma.ticket.update({
       where: { id: ticket.id },
       data: { labels: { connect: { id: label.id } } },

@@ -21,6 +21,8 @@ for what Frederik is working on across all his projects.
 - **Project** — unique `key` (e.g. `VSK`, `VSH`, `GAN`), has many Columns.
 - **Column** — a board swimlane. `board` field groups columns into one of three
   boards: `analysis` | `development` | `acceptance`. Ordered by `order`.
+- **Label** — belongs to a Project. With `isGlobal` it is available in every
+  project; global labels always belong to VSK and are managed in Settings there.
 - **Ticket** — belongs to a Column, ordered within it. Has title + optional
   description.
 

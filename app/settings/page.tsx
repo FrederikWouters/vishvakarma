@@ -37,7 +37,12 @@ export default async function SettingsPage({
       order: c.order,
       ticketCount: c._count.tickets,
     })),
-    labels: p.labels.map((l) => ({ id: l.id, name: l.name, color: l.color })),
+    labels: p.labels.map((l) => ({
+      id: l.id,
+      name: l.name,
+      color: l.color,
+      isGlobal: l.isGlobal,
+    })),
   }));
 
   const initialProjectId = resolveInitialProject(data, requestedProject);

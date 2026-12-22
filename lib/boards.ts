@@ -35,3 +35,6 @@ export const DEFAULT_COLUMNS: { name: string; board: BoardSlug }[] = [
 ];
 
 export const CANCELLED_COLUMN = "Cancelled";
+
+// Global labels are available in every project and belong to this one (VSK-48).
+export const GLOBAL_LABELS_PROJECT_KEY = "VSK";
