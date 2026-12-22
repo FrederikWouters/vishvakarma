@@ -31,7 +31,6 @@ export async function POST(req: Request) {
   const title = typeof body?.title === "string" ? body.title.trim() : "";
   const description =
     typeof body?.description === "string" ? stripDangerousHtml(body.description).trim() || null : null;
-  const order = Number.isInteger(body?.order) ? body.order : 0;
 
   if (!columnId || !title) {
     return NextResponse.json({ error: "columnId and title are required" }, { status: 400 });
@@ -66,6 +65,16 @@ export async function POST(req: Request) {
           select: { number: true },
         });
         const number = (last?.number ?? 0) + 1;
+        // Append after the highest stored position (VSK-50). Must be read AFTER
+        // the ticket number, never in parallel: a create that commits between
+        // the two reads then makes our number collide, and the retry re-reads
+        // both. In the reverse order two tickets could share a position.
+        const lastInColumn = await tx.ticket.findFirst({
+          where: { columnId },
+          orderBy: { order: "desc" },
+          select: { order: true },
+        });
+        const order = lastInColumn ? lastInColumn.order + 1 : 0;
         return tx.ticket.create({
           data: { columnId, projectId: column.projectId, title, description, order, number },
         });

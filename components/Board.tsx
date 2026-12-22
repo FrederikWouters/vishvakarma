@@ -139,8 +139,6 @@ export default function Board({
       maxLength: LIMITS.ticketTitle,
     });
     if (!title?.trim()) return;
-    const col = columns.find((c) => c.id === columnId);
-    const order = col ? col.tickets.length : 0;
     // The API returns a Prisma-shaped ticket (with description, no excerpt).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let created: any = null;
@@ -148,7 +146,7 @@ export default function Board({
       const res = await fetch("/api/tickets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ columnId, title: title.trim(), order }),
+        body: JSON.stringify({ columnId, title: title.trim() }),
       });
       if (res.ok) created = await res.json();
     } catch {

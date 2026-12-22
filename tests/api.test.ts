@@ -70,11 +70,49 @@ describe("POST /api/tickets — concurrent creates (VSK-32 regression)", () => {
     const rows = await prisma.ticket.findMany({
       where: { projectId: p.id },
       orderBy: { number: "asc" },
-      select: { number: true },
+      select: { number: true, order: true },
     });
     expect(rows.map((r) => r.number)).toEqual(
       Array.from({ length: N }, (_, i) => i + 1)
     );
+    // Positions are distinct too and follow the ticket numbers (VSK-50 FR4).
+    expect(rows.map((r) => r.order)).toEqual(Array.from({ length: N }, (_, i) => i));
+  });
+});
+
+describe("POST /api/tickets — a new ticket lands at the end of its column (VSK-50)", () => {
+  it("goes after the highest stored position, ignoring any `order` in the request", async () => {
+    const p = await freshProject("EN");
+    const col = p.columns[0];
+    // D and E remain after three earlier tickets left the column.
+    for (const [number, order, title] of [[4, 3, "D"], [5, 4, "E"]] as const) {
+      await prisma.ticket.create({
+        data: { columnId: col.id, projectId: p.id, number, order, title },
+      });
+    }
+    const first = await createTicket(post({ columnId: col.id, title: "NEW" }));
+    const second = await createTicket(post({ columnId: col.id, title: "NEW2", order: 0 }));
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect((await first.json()).order).toBe(5);
+    expect((await second.json()).order).toBe(6);
+
+    const rows = await prisma.ticket.findMany({
+      where: { columnId: col.id },
+      orderBy: { order: "asc" },
+    });
+    expect(rows.map((r) => r.title)).toEqual(["D", "E", "NEW", "NEW2"]);
+  });
+
+  it("gets position 0 in an empty column, even when the project has tickets elsewhere", async () => {
+    const p = await freshProject("EM");
+    const other = await prisma.column.create({
+      data: { name: "Other", board: "analysis", order: 1, projectId: p.id },
+    });
+    await prisma.ticket.create({
+      data: { columnId: other.id, projectId: p.id, number: 1, order: 7, title: "elsewhere" },
+    });
+    const res = await createTicket(post({ columnId: p.columns[0].id, title: "A", order: 9 }));
+    expect((await res.json()).order).toBe(0);
   });
 });
 
