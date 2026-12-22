@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Board from "@/components/Board";
 import { boardLabel, isBoardSlug, TICKET_ORDER_BY } from "@/lib/boards";
 import { computeExcerpt } from "@/lib/html";
+import { availableLabelsWhere, resolveLabelId } from "@/lib/labels";
 
 // Render on every request: the board is also written out-of-band by
 // scripts/board.ts (direct DB), which never triggers revalidatePath, so a
@@ -11,17 +12,20 @@ export const revalidate = 0;
 
 export default async function BoardPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string; board: string }>;
+  searchParams: Promise<{ label?: string | string[] }>;
 }) {
   const { id, board } = await params;
+  const { label: requestedLabel } = await searchParams;
   if (!isBoardSlug(board)) notFound();
 
-  // These two reads are independent (the sequence keys off the route `id`, not
+  // These reads are independent (the sequence keys off the route `id`, not
   // the fetched project), so run them in parallel: on serverless against a
   // networked Postgres (Neon) every serial query adds a full round-trip of
   // latency to the board render. One Promise.all removes that waterfall.
-  const [project, sequence] = await Promise.all([
+  const [project, sequence, labels] = await Promise.all([
     prisma.project.findUnique({
       where: { id },
       include: {
@@ -43,6 +47,12 @@ export default async function BoardPage({
       where: { projectId: id },
       orderBy: { order: "asc" },
       select: { id: true, name: true, board: true },
+    }),
+    // The labels this project can use, for the board's label filter (VSK-49).
+    prisma.label.findMany({
+      where: availableLabelsWhere(id),
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, color: true },
     }),
   ]);
 
@@ -67,6 +77,8 @@ export default async function BoardPage({
           projectKey={project.key}
           board={board}
           sequence={sequence}
+          labels={labels}
+          initialLabelId={resolveLabelId(labels, requestedLabel)}
           initialColumns={project.columns.map((c) => ({
             id: c.id,
             name: c.name,

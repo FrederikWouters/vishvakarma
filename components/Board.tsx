@@ -112,6 +112,8 @@ export default function Board({
   projectKey: string;
   board: string;
   sequence: SequenceColumn[];
+  labels: Label[];
+  initialLabelId: string | null;
   initialColumns: ColumnData[];
 }) {
   // Tickets are kept in stored order; groupClaudeLast gives the order shown.

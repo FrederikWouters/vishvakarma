@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { stripDangerousHtml } from "@/lib/html";
+import { availableLabelsWhere } from "@/lib/labels";
 import { LIMITS } from "@/lib/limits";
 import { revalidateBoards, revalidateHome, revalidateSettings } from "@/lib/revalidate";
 
@@ -53,6 +54,19 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Column not found" }, { status: 404 });
   }
 
+  // Labels for the new ticket (VSK-49). As in PATCH, ids its project can't use
+  // are ignored; the response says which labels were saved.
+  const labelIds: string[] = Array.isArray(body?.labelIds)
+    ? body.labelIds.filter((v: unknown): v is string => typeof v === "string")
+    : [];
+  const labels =
+    labelIds.length > 0
+      ? await prisma.label.findMany({
+          where: { id: { in: labelIds }, ...availableLabelsWhere(column.projectId) },
+          select: { id: true },
+        })
+      : [];
+
   // Assign the next per-project ticket number, retrying on the unique-constraint
   // collision two concurrent creates can hit under Postgres READ COMMITTED
   // (see the note above MAX_CREATE_ATTEMPTS).
@@ -76,7 +90,16 @@ export async function POST(req: Request) {
         });
         const order = lastInColumn ? lastInColumn.order + 1 : 0;
         return tx.ticket.create({
-          data: { columnId, projectId: column.projectId, title, description, order, number },
+          data: {
+            columnId,
+            projectId: column.projectId,
+            title,
+            description,
+            order,
+            number,
+            labels: { connect: labels },
+          },
+          include: { labels: { orderBy: { name: "asc" } } },
         });
       });
 
