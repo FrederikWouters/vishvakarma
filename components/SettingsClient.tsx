@@ -1,10 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { BOARDS } from "@/lib/boards";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { BOARDS, GLOBAL_LABELS_PROJECT_KEY } from "@/lib/boards";
 import { useDialogs } from "./Dialogs";
 import { LIMITS } from "@/lib/limits";
 import { resolveInitialProject } from "@/lib/settingsProject";
+import {
+  deleteGlobalMessage,
+  globalLabels,
+  placeLabel,
+  type SettingsLabel as Lab,
+} from "@/lib/settingsLabels";
 
 const PALETTE = [
   "#6b7280", "#ef4444", "#f59e0b", "#10b981",
@@ -12,17 +19,20 @@ const PALETTE = [
 ];
 
 type Col = { id: string; name: string; board: string; order: number; ticketCount: number };
-type Lab = { id: string; name: string; color: string };
 type Proj = { id: string; name: string; key: string; columns: Col[]; labels: Lab[] };
 
 async function api(path: string, method: string, body?: unknown) {
-  const res = await fetch(path, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  return { ok: res.ok, data } as { ok: boolean; data: any };
+  try {
+    const res = await fetch(path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok, data } as { ok: boolean; data: any };
+  } catch {
+    return { ok: false, data: { error: "The server could not be reached. Please try again." } };
+  }
 }
 
 export default function SettingsClient({
@@ -42,7 +52,12 @@ export default function SettingsClient({
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelColor, setNewLabelColor] = useState(PALETTE[0]);
 
+  // Result of the last global/local switch; shown and announced (WCAG 4.1.3).
+  const [labelStatus, setLabelStatus] = useState("");
+  const labelHeadingRef = useRef<HTMLHeadingElement>(null);
+
   const project = projects.find((p) => p.id === selectedId);
+  const { owner: globalOwner, labels: globals } = globalLabels(projects);
 
   function patchProject(fn: (p: Proj) => Proj) {
     setProjects((prev) => prev.map((p) => (p.id === selectedId ? fn(p) : p)));
@@ -107,7 +122,18 @@ export default function SettingsClient({
   }
 
   // ── Labels ─────────────────────────────────────────────────────
+  // Dialogs don't give focus back, and a switch or delete can remove the row the
+  // user was on. Return to the button, or else to the heading (WCAG 2.4.3).
+  // Callers that remove a row do so in flushSync, so isConnected is up to date.
+  function restoreFocus(button: HTMLElement) {
+    window.setTimeout(() => {
+      if (button.isConnected) button.focus();
+      else labelHeadingRef.current?.focus();
+    });
+  }
+
   async function createLabel() {
+    setLabelStatus("");
     const name = newLabelName.trim();
     if (!name || !project) return;
     const { ok, data } = await api("/api/labels", "POST", {
@@ -116,6 +142,15 @@ export default function SettingsClient({
       color: newLabelColor,
     });
     if (!ok) return dialogs.alert({ title: "Couldn't create label", message: data.error });
+    if (data.isGlobal) {
+      // The name belongs to a global label: nothing was created (FR11).
+      setProjects((prev) => placeLabel(prev, data));
+      setNewLabelName("");
+      return dialogs.alert({
+        title: "Label already exists",
+        message: `"${data.name}" is a global label, so you can already use it in ${project.name}. No new label was created.`,
+      });
+    }
     patchProject((p) => ({
       ...p,
       labels: p.labels.some((l) => l.id === data.id)
@@ -125,7 +160,7 @@ export default function SettingsClient({
     setNewLabelName("");
   }
 
-  async function renameLabel(l: Lab) {
+  async function renameLabel(l: Lab, button: HTMLElement) {
     const name = await dialogs.prompt({
       title: "Rename label",
       label: "Label name",
@@ -133,13 +168,17 @@ export default function SettingsClient({
       confirmText: "Save",
       maxLength: LIMITS.labelName,
     });
-    if (!name?.trim()) return;
+    if (!name?.trim()) return restoreFocus(button);
     const { ok, data } = await api(`/api/labels/${l.id}`, "PATCH", { name: name.trim() });
-    if (!ok) return dialogs.alert({ title: "Couldn't rename", message: data.error });
+    if (!ok) {
+      await dialogs.alert({ title: "Couldn't rename", message: data.error });
+      return restoreFocus(button);
+    }
     patchProject((p) => ({
       ...p,
       labels: p.labels.map((x) => (x.id === l.id ? { ...x, name: data.name } : x)),
     }));
+    restoreFocus(button);
   }
 
   async function recolorLabel(l: Lab, color: string) {
@@ -152,17 +191,54 @@ export default function SettingsClient({
     }));
   }
 
-  async function deleteLabel(l: Lab) {
+  async function switchGlobal(l: Lab, button: HTMLElement) {
+    setLabelStatus("");
+    const { ok, data } = await api(`/api/labels/${l.id}`, "PATCH", { isGlobal: !l.isGlobal });
+    if (!ok) {
+      await dialogs.alert({
+        title: l.isGlobal ? "Couldn't make label local" : "Couldn't make label global",
+        message: data.error,
+      });
+      return restoreFocus(button);
+    }
+    flushSync(() => setProjects((prev) => placeLabel(prev, data)));
+    const owner = projects.find((p) => p.id === data.projectId);
+    setLabelStatus(
+      data.isGlobal
+        ? `"${data.name}" is now a global label. All projects can use it.`
+        : `"${data.name}" is now a local label of ${owner?.name} (${owner?.key}).`
+    );
+    restoreFocus(button);
+  }
+
+  async function deleteLabel(l: Lab, button: HTMLElement) {
+    setLabelStatus("");
+    let message = `Delete "${l.name}"? It will be removed from all tickets.`;
+    if (l.isGlobal) {
+      // Other projects lose the label too, so say where first (FR14).
+      const { ok, data } = await api(`/api/labels/${l.id}`, "GET");
+      if (!ok) {
+        await dialogs.alert({ title: "Couldn't delete label", message: data.error });
+        return restoreFocus(button);
+      }
+      message = deleteGlobalMessage(l.name, data.usage);
+    }
     const ok = await dialogs.confirm({
-      title: "Delete label",
-      message: `Delete "${l.name}"? It will be removed from all tickets.`,
+      title: l.isGlobal ? "Delete global label" : "Delete label",
+      message,
       confirmText: "Delete",
       danger: true,
     });
-    if (!ok) return;
+    if (!ok) return restoreFocus(button);
     const res = await api(`/api/labels/${l.id}`, "DELETE");
-    if (!res.ok) return;
-    patchProject((p) => ({ ...p, labels: p.labels.filter((x) => x.id !== l.id) }));
+    if (!res.ok) {
+      await dialogs.alert({ title: "Couldn't delete label", message: res.data.error });
+      return restoreFocus(button);
+    }
+    flushSync(() =>
+      patchProject((p) => ({ ...p, labels: p.labels.filter((x) => x.id !== l.id) }))
+    );
+    restoreFocus(button);
   }
 
   if (!project) return null;
@@ -174,7 +250,10 @@ export default function SettingsClient({
         <select
           className="modal-input"
           value={selectedId}
-          onChange={(e) => setSelectedId(e.target.value)}
+          onChange={(e) => {
+            setSelectedId(e.target.value);
+            setLabelStatus("");
+          }}
         >
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
@@ -220,9 +299,12 @@ export default function SettingsClient({
       </section>
 
       <section className="settings-section">
-        <h2 className="settings-heading">
+        <h2 className="settings-heading" ref={labelHeadingRef} tabIndex={-1}>
           Labels for {project.name} ({project.key})
         </h2>
+        <div role="status" className="subtle settings-status">
+          {labelStatus}
+        </div>
         {project.labels.length === 0 && (
           <div className="subtle settings-empty">No labels yet</div>
         )}
@@ -231,6 +313,7 @@ export default function SettingsClient({
             <span className="chip chip-sm" style={{ backgroundColor: l.color }}>
               {l.name}
             </span>
+            {l.isGlobal && <span className="settings-global">Global</span>}
             <div className="swatches settings-swatches">
               {PALETTE.map((c) => (
                 <button
@@ -242,10 +325,25 @@ export default function SettingsClient({
                 />
               ))}
             </div>
-            <button className="btn btn-sm" onClick={() => renameLabel(l)}>
+            <button
+              className="btn btn-sm"
+              aria-label={`${l.isGlobal ? "Make local" : "Make global"}: ${l.name}`}
+              onClick={(e) => switchGlobal(l, e.currentTarget)}
+            >
+              {l.isGlobal ? "Make local" : "Make global"}
+            </button>
+            <button
+              className="btn btn-sm"
+              aria-label={`Rename: ${l.name}`}
+              onClick={(e) => renameLabel(l, e.currentTarget)}
+            >
               Rename
             </button>
-            <button className="btn btn-sm btn-danger" onClick={() => deleteLabel(l)}>
+            <button
+              className="btn btn-sm btn-danger"
+              aria-label={`Delete: ${l.name}`}
+              onClick={(e) => deleteLabel(l, e.currentTarget)}
+            >
               Delete
             </button>
           </div>
@@ -288,6 +386,23 @@ export default function SettingsClient({
           </button>
         </div>
       </section>
+
+      {/* FR6: other projects can use the global labels but not change them. */}
+      {project.key !== GLOBAL_LABELS_PROJECT_KEY && globalOwner && globals.length > 0 && (
+        <section className="settings-section">
+          <h2 className="settings-heading">Global labels</h2>
+          <ul className="modal-chips settings-global-list">
+            {globals.map((l) => (
+              <li key={l.id} className="chip chip-sm" style={{ backgroundColor: l.color }}>
+                {l.name}
+              </li>
+            ))}
+          </ul>
+          <a className="modal-manage-labels" href={`/settings?project=${globalOwner.id}`}>
+            Manage in {globalOwner.name} →
+          </a>
+        </section>
+      )}
     </div>
   );
 }

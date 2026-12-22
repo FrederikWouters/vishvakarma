@@ -933,6 +933,8 @@ body.board-dragging {
 
 .settings-row {
   display: flex;
+  /* Label rows hold more than fits a narrow screen (VSK-48, WCAG 1.4.10). */
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 7px 10px;
@@ -955,6 +957,35 @@ body.board-dragging {
 
 .settings-swatches {
   gap: 3px;
+}
+
+/* Global labels (VSK-48) */
+.settings-heading:focus {
+  outline: none;
+}
+.settings-heading:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+.settings-status {
+  font-size: 13px;
+}
+.settings-status:not(:empty) {
+  margin-bottom: 8px;
+}
+.settings-row .chip:has(+ .settings-global) {
+  margin-right: 0;
+}
+.settings-global {
+  margin-right: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.settings-global-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
 .settings-newlabel-caption {
