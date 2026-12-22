@@ -24,6 +24,8 @@ export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./", import.meta.url)) },
   },
+  // tsconfig.json leaves JSX to Next; component tests need it compiled.
+  oxc: { jsx: { runtime: "automatic" } },
   test: {
     environment: "node",
     globalSetup: ["./tests/global-setup.ts"],

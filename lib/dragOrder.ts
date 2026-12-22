@@ -3,52 +3,128 @@ import { sameLabelName } from "./labels";
 
 // Pure geometry / ordering helpers for the board's custom pointer-drag (VSK-14).
 //
-// The drag interaction itself (pointer capture, elementFromPoint hit-testing,
-// requestAnimationFrame auto-scroll, FLIP-ish snap) lives in components/Board.tsx
-// and can only be exercised in a real browser. These three functions hold the
-// *decisions* that drive it, extracted so they are unit-testable under the
-// repo's node-only vitest (no jsdom/RTL). Keep them free of DOM references.
+// The drag interaction itself (pointer capture, hit-testing, requestAnimationFrame
+// auto-scroll, FLIP-ish snap) lives in components/Board.tsx and can only be
+// exercised in a real browser. These functions hold the *decisions* that drive
+// it, extracted so they are unit-testable. Keep them free of DOM references.
+//
+// Two orders exist per column (VSK-46): the STORED order, which the board keeps
+// in its state, and the order SHOWN, which is groupClaudeLast of it. Positions
+// are always "before ticket X" or null = at the end, so they need no translation
+// between the two.
+
+type OrderedTicket = { id: string; columnId: string; labels: { name: string }[] };
+type OrderedColumn = { id: string; name: string; tickets: OrderedTicket[] };
+
+/** What a drag or Move changes: the new board state and the lists to save. */
+export type ReorderPlan<C> = {
+  columns: C[];
+  saves: { columnId: string; orderedIds: string[] }[];
+};
 
 /**
  * Which ticket id the dragged card should be inserted BEFORE within a column,
- * given the pointer's Y and the hovered card's rect. `null` = append at the end.
+ * given the pointer's Y and the column's other cards from top to bottom.
+ * `null` = append at the end.
  *
- * Mirrors the original midpoint rule (Board.tsx native onDragOver): above the
- * hovered card's vertical midpoint drops before it; below the midpoint drops
- * before the next card (or at the end when the hovered card is the last one).
+ * Midpoint rule: the first card whose vertical midpoint is not above the
+ * pointer. It looks only at the cards, not at what is under the pointer, so the
+ * opened gap or the space between two cards keeps the position stable.
  */
 export function computeDropBeforeId(
   pointerY: number,
-  cardTop: number,
-  cardHeight: number,
-  orderedIds: string[],
-  hoveredId: string
+  cards: { id: string; top: number; height: number }[]
 ): string | null {
-  const belowMidpoint = pointerY - cardTop > cardHeight / 2;
-  if (!belowMidpoint) return hoveredId;
-  const idx = orderedIds.indexOf(hoveredId);
-  if (idx < 0) return hoveredId; // defensive: unknown card → treat as "before it"
-  return orderedIds[idx + 1] ?? null;
+  return cards.find((c) => pointerY <= c.top + c.height / 2)?.id ?? null;
+}
+
+// The tickets always come from the same board, so the column type stays the same.
+const withTickets = <C extends OrderedColumn>(column: C, tickets: OrderedTicket[]): C => ({
+  ...column,
+  tickets,
+});
+
+const isClaude = (t: { labels: { name: string }[] }) =>
+  t.labels.some((l) => sameLabelName(l.name, CLAUDE_LABEL));
+
+/**
+ * Limit a drop position to the ticket's own group (VSK-46). A position in the
+ * other group becomes the border between the two. `shown` is the column as
+ * shown, without the moved ticket.
+ */
+export function limitDropPosition(
+  shown: { id: string; labels: { name: string }[] }[],
+  moved: { labels: { name: string }[] },
+  beforeId: string | null,
+  columnName: string
+): string | null {
+  const before = shown.find((t) => t.id === beforeId);
+  const inOwnGroup = before ? isClaude(before) === isClaude(moved) : isClaude(moved);
+  if (columnName === CLOSED_COLUMN || inOwnGroup) return before?.id ?? null;
+  return shown.find(isClaude)?.id ?? null;
 }
 
 /**
- * Reorder `ids` by moving `id` one slot up or down. Returns a NEW array. It is a
- * no-op copy when `id` is absent, already first and moving up, or already last
- * and moving down. Powers the ⋯-menu "Move up"/"Move down" items — the non-drag,
- * keyboard-reachable reorder path required by WCAG 2.5.7 (Dragging Movements).
+ * Drop a ticket into a column before `beforeId`. The target column takes the
+ * order shown; a different source column keeps its stored order. Returns null
+ * when nothing changes, e.g. when the ticket stays where it is shown.
  */
-export function moveWithinColumn(
-  ids: string[],
-  id: string,
+export function planDrop<C extends OrderedColumn>(
+  columns: C[],
+  ticketId: string,
+  toColumnId: string,
+  beforeId: string | null
+): ReorderPlan<C> | null {
+  const from = columns.find((c) => c.tickets.some((t) => t.id === ticketId));
+  const to = columns.find((c) => c.id === toColumnId);
+  const moved = from?.tickets.find((t) => t.id === ticketId);
+  if (!from || !to || !moved) return null;
+
+  const shown = groupClaudeLast(to.tickets, to.name);
+  const others = shown.filter((t) => t.id !== ticketId);
+  const target = limitDropPosition(others, moved, beforeId, to.name);
+  if (from === to) {
+    const next = shown[shown.findIndex((t) => t.id === ticketId) + 1]?.id ?? null;
+    if (beforeId === ticketId || target === next) return null;
+  }
+
+  const at = target ? others.findIndex((t) => t.id === target) : others.length;
+  others.splice(at, 0, { ...moved, columnId: to.id });
+  const saves = [{ columnId: to.id, orderedIds: others.map((t) => t.id) }];
+  const rest = from.tickets.filter((t) => t.id !== ticketId);
+  if (from !== to) saves.push({ columnId: from.id, orderedIds: rest.map((t) => t.id) });
+  return {
+    columns: columns.map((c) =>
+      c === to ? withTickets(c, others) : c === from ? withTickets(c, rest) : c
+    ),
+    saves,
+  };
+}
+
+/**
+ * Move a ticket past the neighbour shown above or below it. Returns null at an
+ * end of the column or at the border between the groups. Powers the ⋯-menu "Move
+ * up"/"Move down" items — the non-drag, keyboard-reachable reorder path required
+ * by WCAG 2.5.7 (Dragging Movements).
+ */
+export function planMove<C extends OrderedColumn>(
+  columns: C[],
+  columnId: string,
+  ticketId: string,
   dir: "up" | "down"
-): string[] {
-  const idx = ids.indexOf(id);
-  if (idx < 0) return ids.slice();
-  const swap = dir === "up" ? idx - 1 : idx + 1;
-  if (swap < 0 || swap >= ids.length) return ids.slice();
-  const out = ids.slice();
-  [out[idx], out[swap]] = [out[swap], out[idx]];
-  return out;
+): ReorderPlan<C> | null {
+  const column = columns.find((c) => c.id === columnId);
+  if (!column) return null;
+  const shown = groupClaudeLast(column.tickets, column.name);
+  const idx = shown.findIndex((t) => t.id === ticketId);
+  const other = dir === "up" ? idx - 1 : idx + 1;
+  if (idx < 0 || !shown[other]) return null;
+  if (column.name !== CLOSED_COLUMN && isClaude(shown[idx]) !== isClaude(shown[other])) return null;
+  [shown[idx], shown[other]] = [shown[other], shown[idx]];
+  return {
+    columns: columns.map((c) => (c === column ? withTickets(c, shown) : c)),
+    saves: [{ columnId, orderedIds: shown.map((t) => t.id) }],
+  };
 }
 
 /**
@@ -80,6 +156,5 @@ export function groupClaudeLast<T extends { labels: { name: string }[] }>(
   columnName: string
 ): T[] {
   if (columnName === CLOSED_COLUMN) return tickets.slice();
-  const isClaude = (t: T) => t.labels.some((l) => sameLabelName(l.name, CLAUDE_LABEL));
   return [...tickets.filter((t) => !isClaude(t)), ...tickets.filter(isClaude)];
 }

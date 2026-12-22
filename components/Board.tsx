@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import { BOARDS, CANCELLED_COLUMN } from "@/lib/boards";
 // The ticket modal pulls in the whole TipTap/RichText editor (~150 kB of JS).
@@ -12,7 +13,15 @@ const TicketModal = dynamic(() => import("./TicketModal"), { ssr: false });
 import { useDialogs } from "./Dialogs";
 import { computeExcerpt } from "@/lib/html";
 import { LIMITS } from "@/lib/limits";
-import { computeDropBeforeId, moveWithinColumn, autoScrollDir } from "@/lib/dragOrder";
+import {
+  autoScrollDir,
+  computeDropBeforeId,
+  groupClaudeLast,
+  limitDropPosition,
+  planDrop,
+  planMove,
+  type ReorderPlan,
+} from "@/lib/dragOrder";
 
 export type Label = {
   id: string;
@@ -105,6 +114,7 @@ export default function Board({
   sequence: SequenceColumn[];
   initialColumns: ColumnData[];
 }) {
+  // Tickets are kept in stored order; groupClaudeLast gives the order shown.
   const [columns, setColumns] = useState<ColumnData[]>(initialColumns);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [modalTicketId, setModalTicketId] = useState<string | null>(null);
@@ -203,14 +213,12 @@ export default function Board({
     }
   }
 
-  async function reorderColumn(cols: ColumnData[], columnId: string): Promise<boolean> {
-    const col = cols.find((c) => c.id === columnId);
-    if (!col) return true;
+  async function saveOrder(columnId: string, orderedIds: string[]): Promise<boolean> {
     try {
       const res = await fetch("/api/tickets/reorder", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ columnId, orderedIds: col.tickets.map((t) => t.id) }),
+        body: JSON.stringify({ columnId, orderedIds }),
       });
       return res.ok;
     } catch {
@@ -218,82 +226,45 @@ export default function Board({
     }
   }
 
-  // Drop the dragged ticket into `toColumnId` immediately before `beforeId`
-  // (or at the end when beforeId is null). Handles both within-lane reordering
-  // and cross-lane drops at a position. Persistence + rollback unchanged from
-  // the native-DnD version — VSK-14 only rewrites the gesture layer.
-  async function dropTicket(ticketId: string, toColumnId: string, beforeId: string | null) {
-    let moved: Ticket | undefined;
-    let fromColumnId: string | undefined;
-    columns.forEach((c) => {
-      const t = c.tickets.find((x) => x.id === ticketId);
-      if (t) {
-        moved = t;
-        fromColumnId = c.id;
-      }
-    });
-    if (!moved || !fromColumnId || beforeId === ticketId) {
-      return;
-    }
-
-    // Remove from its current column, then insert into the target.
-    const withoutTicket = columns.map((c) =>
-      c.tickets.some((t) => t.id === ticketId)
-        ? { ...c, tickets: c.tickets.filter((t) => t.id !== ticketId) }
-        : c
-    );
-    const movedTicket: Ticket = { ...moved, columnId: toColumnId };
-    const next = withoutTicket.map((c) => {
-      if (c.id !== toColumnId) return c;
-      const arr = [...c.tickets];
-      const at = beforeId ? arr.findIndex((t) => t.id === beforeId) : -1;
-      if (at < 0) arr.push(movedTicket);
-      else arr.splice(at, 0, movedTicket);
-      return { ...c, tickets: arr };
-    });
-
-    const snapshot = columns;
-    setColumns(next);
-
-    // Persist the new ordering: the target column always, the source column too
-    // when it changed (its remaining tickets' orders shifted). If either write
-    // fails, roll the board back so it doesn't drift from the database.
-    let ok = await reorderColumn(next, toColumnId);
-    if (ok && fromColumnId !== toColumnId) ok = await reorderColumn(next, fromColumnId);
-    if (!ok) {
+  // Show a planned drag or Move at once, then save it: the target column first,
+  // then the source column if there is one. If a write fails, roll the board
+  // back so it doesn't drift from the database.
+  async function applyPlan(plan: ReorderPlan<ColumnData>, snapshot: ColumnData[]): Promise<boolean> {
+    flushSync(() => setColumns(plan.columns));
+    for (const { columnId, orderedIds } of plan.saves) {
+      if (await saveOrder(columnId, orderedIds)) continue;
       setColumns(snapshot);
-      dialogs.alert({
+      await dialogs.alert({
         title: "Couldn't move ticket",
         message: "The change wasn't saved. The board has been restored.",
       });
+      return false;
     }
+    return true;
+  }
+
+  // Drop the dragged ticket into `toColumnId` immediately before `beforeId`
+  // (null = at the end). Reads columnsRef, because the drag handlers belong to
+  // the render in which the drag started.
+  function dropTicket(ticketId: string, toColumnId: string, beforeId: string | null) {
+    const current = columnsRef.current;
+    const plan = planDrop(current, ticketId, toColumnId, beforeId);
+    if (plan) applyPlan(plan, current);
   }
 
   // Non-drag reorder within a lane (⋯-menu Move up/down) — the keyboard-reachable
-  // alternative to dragging required by WCAG 2.5.7. Reuses the same optimistic +
-  // rollback path as dropTicket via reorderColumn.
+  // alternative to dragging required by WCAG 2.5.7.
   async function moveTicketWithin(columnId: string, ticketId: string, dir: "up" | "down") {
-    const col = columns.find((c) => c.id === columnId);
-    if (!col) return;
-    const ids = col.tickets.map((t) => t.id);
-    const nextIds = moveWithinColumn(ids, ticketId, dir);
-    if (nextIds.join() === ids.join()) return; // no-op at an end
-    const byId = new Map(col.tickets.map((t) => [t.id, t]));
-    const next = columns.map((c) =>
-      c.id === columnId
-        ? { ...c, tickets: nextIds.map((id) => byId.get(id)!) }
-        : c
-    );
-    const snapshot = columns;
-    setColumns(next);
-    const ok = await reorderColumn(next, columnId);
-    if (!ok) {
-      setColumns(snapshot);
-      dialogs.alert({
-        title: "Couldn't move ticket",
-        message: "The change wasn't saved. The board has been restored.",
-      });
-    }
+    const plan = planMove(columns, columnId, ticketId, dir);
+    if (!plan) return;
+    // The menu closes with the move; give focus back to its button (WCAG 2.4.3).
+    const focusOptions = () =>
+      boardRef.current
+        ?.querySelector<HTMLElement>(`[data-ticket-id="${ticketId}"] .ticket-menu-btn`)
+        ?.focus();
+    const done = applyPlan(plan, columns);
+    focusOptions();
+    if (!(await done)) focusOptions();
   }
 
   // Adjacent columns in the whole project sequence, or null at the ends.
@@ -389,25 +360,30 @@ export default function Board({
   // ---- Custom pointer-drag (VSK-14) ---------------------------------------
 
   // Find the projected drop target under (x, y). The carried card is
-  // pointer-events:none and the source card is not rendered in-flow, so
-  // elementFromPoint sees the real column/cards beneath the pointer.
+  // pointer-events:none, so elementFromPoint sees the column beneath the pointer.
+  // The position follows from the cards in that column, limited to where the
+  // ticket may land (VSK-46), so the gap always shows the real landing place.
   function hitTest(x: number, y: number, draggedId: string) {
     const el = document.elementFromPoint(x, y) as HTMLElement | null;
     const colEl = el?.closest("[data-col-id]") as HTMLElement | null;
     if (!colEl) return; // pointer outside any column → keep last target
     const colId = colEl.dataset.colId!;
     const col = columnsRef.current.find((c) => c.id === colId);
-    const ids = col ? col.tickets.map((t) => t.id).filter((id) => id !== draggedId) : [];
+    const dragged = columnsRef.current.flatMap((c) => c.tickets).find((t) => t.id === draggedId);
+    if (!col || !dragged) return;
 
-    const cardEl = el?.closest("[data-ticket-id]") as HTMLElement | null;
-    let before: string | null = null;
-    if (cardEl && cardEl.dataset.ticketId) {
-      const hoveredId = cardEl.dataset.ticketId;
-      const r = cardEl.getBoundingClientRect();
-      before = computeDropBeforeId(y, r.top, r.height, ids, hoveredId);
-    } else {
-      before = null; // empty area of the column → append at the end
-    }
+    const cards = [...colEl.querySelectorAll<HTMLElement>("[data-ticket-id]")]
+      .filter((card) => card.dataset.ticketId !== draggedId)
+      .map((card) => {
+        const { top, height } = card.getBoundingClientRect();
+        return { id: card.dataset.ticketId!, top, height };
+      });
+    const before = limitDropPosition(
+      groupClaudeLast(col.tickets, col.name).filter((t) => t.id !== draggedId),
+      dragged,
+      computeDropBeforeId(y, cards),
+      col.name
+    );
     dropTargetRef.current = { col: colId, before };
     setOverCol(colId);
     setDropBeforeId(before);
@@ -611,7 +587,7 @@ export default function Board({
               <span className="column-count">{col.tickets.length}</span>
             </div>
 
-            {col.tickets.map((t) => {
+            {groupClaudeLast(col.tickets, col.name).map((t) => {
               const isDragged = drag?.ticketId === t.id;
               const showGap = !!drag && overCol === col.id && dropBeforeId === t.id;
               return (
@@ -651,9 +627,8 @@ export default function Board({
                         const prev = prevColumn(t.columnId);
                         const next = nextColumn(t.columnId);
                         const open = openMenuId === t.id;
-                        const idx = col.tickets.findIndex((x) => x.id === t.id);
-                        const canUp = idx > 0;
-                        const canDown = idx < col.tickets.length - 1;
+                        const canUp = open && !!planMove(columns, col.id, t.id, "up");
+                        const canDown = open && !!planMove(columns, col.id, t.id, "down");
                         return (
                           <>
                             <button

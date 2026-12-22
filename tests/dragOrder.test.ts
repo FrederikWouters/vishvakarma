@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   computeDropBeforeId,
-  moveWithinColumn,
+  limitDropPosition,
+  planDrop,
+  planMove,
   autoScrollDir,
   groupClaudeLast,
 } from "@/lib/dragOrder";
@@ -10,56 +12,177 @@ import {
 // (capture, elementFromPoint, rAF, snap) is browser-only and covered manually;
 // these lock the pure rules.
 describe("computeDropBeforeId (midpoint rule)", () => {
-  const ids = ["a", "b", "c"];
-  // Card "b" occupies y 100..140 (top 100, height 40) → midpoint 120.
+  // Three cards of 40px with 8px between them; midpoints 20, 68 and 116.
+  const cards = [
+    { id: "a", top: 0, height: 40 },
+    { id: "b", top: 48, height: 40 },
+    { id: "c", top: 96, height: 40 },
+  ];
 
-  it("above the midpoint drops before the hovered card", () => {
-    expect(computeDropBeforeId(110, 100, 40, ids, "b")).toBe("b");
+  it("above a card's midpoint drops before that card", () => {
+    expect(computeDropBeforeId(60, cards)).toBe("b");
   });
 
   it("below the midpoint drops before the next card", () => {
-    expect(computeDropBeforeId(130, 100, 40, ids, "b")).toBe("c");
+    expect(computeDropBeforeId(75, cards)).toBe("c");
   });
 
-  it("below the midpoint of the last card appends (null)", () => {
-    expect(computeDropBeforeId(130, 100, 40, ids, "c")).toBeNull();
+  it("below the midpoint of the last card, or in an empty column, appends (null)", () => {
+    expect(computeDropBeforeId(130, cards)).toBeNull();
+    expect(computeDropBeforeId(10, [])).toBeNull();
   });
 
   it("exactly at the midpoint counts as above (before the card)", () => {
-    expect(computeDropBeforeId(120, 100, 40, ids, "b")).toBe("b");
+    expect(computeDropBeforeId(68, cards)).toBe("b");
   });
 
-  it("is defensive when the hovered id is unknown", () => {
-    expect(computeDropBeforeId(130, 100, 40, ids, "zzz")).toBe("zzz");
+  it("between two cards drops there, not at the end (VSK-46)", () => {
+    expect(computeDropBeforeId(44, cards)).toBe("b");
+  });
+
+  it("keeps the position while the pointer is over the opened gap (VSK-46)", () => {
+    // The gap before b pushed b and c down by 48px; the pointer did not move.
+    const withGap = cards.map((c, i) => (i === 0 ? c : { ...c, top: c.top + 48 }));
+    expect(computeDropBeforeId(50, cards)).toBe("b");
+    expect(computeDropBeforeId(50, withGap)).toBe("b");
   });
 });
 
-describe("moveWithinColumn (⋯-menu Move up/down)", () => {
-  it("moves a middle item up (swaps with previous)", () => {
-    expect(moveWithinColumn(["a", "b", "c"], "b", "up")).toEqual(["b", "a", "c"]);
+// VSK-46. Lower-case ids are ordinary tickets, upper-case ids Claude tickets.
+type T = { id: string; columnId: string; labels: { name: string }[] };
+const ticket = (id: string, columnId: string): T => ({
+  id,
+  columnId,
+  labels: id === id.toUpperCase() ? [{ name: "Claude" }] : [],
+});
+const col = (name: string, ids: string) => ({
+  id: name,
+  name,
+  tickets: [...ids].map((id) => ticket(id, name)),
+});
+const stored = (columns: { name: string; tickets: T[] }[], name: string) =>
+  columns.find((c) => c.name === name)!.tickets.map((t) => t.id).join("");
+
+describe("limitDropPosition", () => {
+  // `moved` is not part of the displayed list.
+  const limit = (displayed: string, moved: string, before: string | null, name = "Open") =>
+    limitDropPosition(col(name, displayed).tickets, ticket(moved, name), before, name);
+
+  it("keeps a position inside the ticket's own group", () => {
+    expect(limit("abXY", "m", "b")).toBe("b");
+    expect(limit("abXY", "M", "Y")).toBe("Y");
+    expect(limit("abXY", "M", null)).toBeNull();
   });
 
-  it("moves a middle item down (swaps with next)", () => {
-    expect(moveWithinColumn(["a", "b", "c"], "b", "down")).toEqual(["a", "c", "b"]);
+  it("puts an ordinary ticket directly above the Claude group at the lowest", () => {
+    expect(limit("abXY", "m", "X")).toBe("X");
+    expect(limit("abXY", "m", "Y")).toBe("X");
+    expect(limit("abXY", "m", null)).toBe("X");
   });
 
-  it("is a no-op moving the first item up", () => {
-    expect(moveWithinColumn(["a", "b", "c"], "a", "up")).toEqual(["a", "b", "c"]);
+  it("puts a Claude ticket at the top of the Claude group at the highest", () => {
+    expect(limit("abXY", "M", "a")).toBe("X");
+    expect(limit("ab", "M", "a")).toBeNull();
   });
 
-  it("is a no-op moving the last item down", () => {
-    expect(moveWithinColumn(["a", "b", "c"], "c", "down")).toEqual(["a", "b", "c"]);
+  it("does not limit a column without the other group, or an empty one", () => {
+    expect(limit("ab", "m", null)).toBeNull();
+    expect(limit("XY", "M", "X")).toBe("X");
+    expect(limit("XY", "m", null)).toBe("X");
+    expect(limit("", "m", null)).toBeNull();
+    expect(limit("", "M", null)).toBeNull();
   });
 
-  it("returns a new array (does not mutate the input)", () => {
-    const input = ["a", "b", "c"];
-    const out = moveWithinColumn(input, "b", "up");
-    expect(out).not.toBe(input);
-    expect(input).toEqual(["a", "b", "c"]);
+  it("does not limit anything in Closed, but does in Cancelled", () => {
+    expect(limit("aXb", "m", null, "Closed")).toBeNull();
+    expect(limit("aXb", "M", "a", "Closed")).toBe("a");
+    expect(limit("abX", "m", null, "Cancelled")).toBe("X");
   });
 
-  it("is a no-op copy when the id is absent", () => {
-    expect(moveWithinColumn(["a", "b"], "zzz", "up")).toEqual(["a", "b"]);
+  it("treats a ticket that is no longer there as the end", () => {
+    expect(limit("abX", "m", "zz")).toBe("X");
+  });
+});
+
+describe("planDrop", () => {
+  it("saves the whole column in the order shown", () => {
+    const plan = planDrop([col("Open", "XabYc")], "c", "Open", "a")!;
+    expect(stored(plan.columns, "Open")).toBe("cabXY");
+    expect(plan.saves).toEqual([{ columnId: "Open", orderedIds: [..."cabXY"] }]);
+  });
+
+  it("limits the drop to the ticket's own group", () => {
+    expect(stored(planDrop([col("Open", "abcX")], "a", "Open", null)!.columns, "Open")).toBe("bcaX");
+    expect(stored(planDrop([col("Open", "abXY")], "Y", "Open", "a")!.columns, "Open")).toBe("abYX");
+  });
+
+  it("between columns: groups the target, keeps the source's stored order", () => {
+    const before = [col("Open", "XabY"), col("Analysing", "PqR")];
+    const plan = planDrop(before, "a", "Analysing", null)!;
+    expect(plan.saves).toEqual([
+      { columnId: "Analysing", orderedIds: [..."qaPR"] },
+      { columnId: "Open", orderedIds: [..."XbY"] },
+    ]);
+    expect(stored(plan.columns, "Open")).toBe("XbY");
+    expect(plan.columns[1].tickets[1].columnId).toBe("Analysing");
+    expect(stored(before, "Open")).toBe("XabY"); // input unchanged
+  });
+
+  it("saves an empty source column too", () => {
+    const plan = planDrop([col("Open", "a"), col("Analysing", "")], "a", "Analysing", null)!;
+    expect(plan.saves[1]).toEqual({ columnId: "Open", orderedIds: [] });
+  });
+
+  it("does nothing when the ticket stays where it is shown", () => {
+    const cols = [col("Open", "XabY")]; // shown as abXY
+    expect(planDrop(cols, "a", "Open", "a")).toBeNull();
+    expect(planDrop(cols, "a", "Open", "b")).toBeNull();
+    expect(planDrop(cols, "b", "Open", "X")).toBeNull();
+    expect(planDrop(cols, "b", "Open", null)).toBeNull();
+    expect(planDrop(cols, "X", "Open", "a")).toBeNull();
+    expect(planDrop(cols, "Y", "Open", null)).toBeNull();
+  });
+
+  it("places freely in Closed", () => {
+    const plan = planDrop([col("Closed", "aXb")], "a", "Closed", null)!;
+    expect(plan.saves[0].orderedIds.join("")).toBe("Xba");
+  });
+
+  it("does nothing for an unknown ticket or column", () => {
+    expect(planDrop([col("Open", "a")], "zz", "Open", null)).toBeNull();
+    expect(planDrop([col("Open", "a")], "a", "Nope", null)).toBeNull();
+  });
+});
+
+describe("planMove (⋯-menu Move up/down)", () => {
+  const move = (name: string, ids: string, id: string, dir: "up" | "down") => {
+    const plan = planMove([col(name, ids)], name, id, dir);
+    return plan && plan.saves[0].orderedIds.join("");
+  };
+
+  it("swaps with the neighbour shown and saves the whole column", () => {
+    expect(move("Open", "XabY", "b", "up")).toBe("baXY");
+    expect(move("Open", "XabY", "a", "down")).toBe("baXY");
+    expect(move("Open", "XabY", "Y", "up")).toBe("abYX");
+  });
+
+  it("stops at both ends and at the border between the groups", () => {
+    expect(move("Open", "abXY", "a", "up")).toBeNull();
+    expect(move("Open", "abXY", "b", "down")).toBeNull();
+    expect(move("Open", "abXY", "X", "up")).toBeNull();
+    expect(move("Open", "abXY", "Y", "down")).toBeNull();
+  });
+
+  it("has no border in Closed", () => {
+    expect(move("Closed", "abXY", "b", "down")).toBe("aXbY");
+    expect(move("Closed", "abXY", "X", "up")).toBe("aXbY");
+  });
+
+  it("does nothing for an unknown ticket and never changes its input", () => {
+    expect(move("Open", "ab", "zz", "up")).toBeNull();
+    const cols = [col("Open", "ab")];
+    planMove(cols, "Open", "a", "down");
+    expect(stored(cols, "Open")).toBe("ab");
   });
 });
 
