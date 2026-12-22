@@ -5,6 +5,7 @@ const revalidatePathMock = vi.fn();
 vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => revalidatePathMock(...args) }));
 
 import { prisma } from "@/lib/db";
+import { TICKET_ORDER_BY } from "@/lib/boards";
 import { LIMITS } from "@/lib/limits";
 import { POST as createTicket } from "@/app/api/tickets/route";
 import { PATCH as reorder } from "@/app/api/tickets/reorder/route";
@@ -359,6 +360,41 @@ describe("PATCH /api/tickets/reorder — no listed ticket left (VSK-51)", () => 
   it("still returns 404 for an unknown column, also with an empty list", async () => {
     const res = await reorder(post({ columnId: "nope", orderedIds: [] }));
     expect(res.status).toBe(404);
+  });
+});
+
+describe("equal stored positions are ordered by ticket number (VSK-46)", () => {
+  // Inserted in reverse, so insertion order can't pass for the right order.
+  async function equalPositions(key: string) {
+    const p = await freshProject(key);
+    const col = p.columns[0];
+    for (const number of [4, 2, 3, 1]) {
+      await prisma.ticket.create({
+        data: { columnId: col.id, projectId: p.id, number, order: 5, title: `t${number}` },
+      });
+    }
+    return col;
+  }
+
+  it("reads a column that way with the shared sort order", async () => {
+    const col = await equalPositions("Q1");
+    const rows = await prisma.ticket.findMany({
+      where: { columnId: col.id },
+      orderBy: TICKET_ORDER_BY,
+    });
+    expect(rows.map((r) => r.number)).toEqual([1, 2, 3, 4]);
+  });
+
+  it("reorder appends unlisted tickets that way", async () => {
+    const col = await equalPositions("Q2");
+    const listed = await prisma.ticket.findFirstOrThrow({ where: { columnId: col.id, number: 3 } });
+    const res = await reorder(post({ columnId: col.id, orderedIds: [listed.id] }));
+    expect(res.status).toBe(200);
+    const rows = await prisma.ticket.findMany({
+      where: { columnId: col.id },
+      orderBy: { order: "asc" },
+    });
+    expect(rows.map((r) => `${r.number}:${r.order}`)).toEqual(["3:0", "1:1", "2:2", "4:3"]);
   });
 });
 

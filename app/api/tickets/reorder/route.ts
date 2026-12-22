@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { TICKET_ORDER_BY } from "@/lib/boards";
 import { revalidateBoards } from "@/lib/revalidate";
 
 // PATCH /api/tickets/reorder — set the exact order of tickets within a column.
@@ -63,7 +64,7 @@ export async function PATCH(req: Request) {
   // partial-lane call can't strand stale/duplicate `order` values.
   const extras = await prisma.ticket.findMany({
     where: { columnId, ...(listedIds.length > 0 && { id: { notIn: listedIds } }) },
-    orderBy: { order: "asc" },
+    orderBy: TICKET_ORDER_BY,
     select: { id: true, order: true, columnId: true },
   });
 

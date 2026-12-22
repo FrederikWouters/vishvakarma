@@ -27,6 +27,8 @@ import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaClient, Prisma } from "@prisma/client";
+import { TICKET_ORDER_BY } from "../lib/boards";
+import { groupClaudeLast } from "../lib/dragOrder";
 import { availableLabelsWhere, sameLabelName } from "../lib/labels";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -216,15 +218,24 @@ async function cmdList(flags: Record<string, string>) {
       number: true,
       title: true,
       project: { select: { key: true } },
-      column: { select: { name: true, board: true, order: true } },
+      column: { select: { id: true, name: true, board: true } },
+      labels: { select: { name: true } },
     },
     orderBy: [
       { project: { key: "asc" } },
       { column: { order: "asc" } },
-      { order: "asc" },
+      ...TICKET_ORDER_BY,
     ],
   });
+  // Same order within a column as the board shows (VSK-46).
+  const byColumn = new Map<string, typeof rows>();
   for (const r of rows) {
+    const column = byColumn.get(r.column.id);
+    if (column) column.push(r);
+    else byColumn.set(r.column.id, [r]);
+  }
+  const shown = [...byColumn.values()].flatMap((c) => groupClaudeLast(c, c[0].column.name));
+  for (const r of shown) {
     const ref = `${r.project.key}-${r.number}`.padEnd(7);
     console.log(
       `${ref}| ${r.column.board.padEnd(11)}| ${r.column.name.padEnd(11)}| ${r.title}`,

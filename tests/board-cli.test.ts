@@ -68,3 +68,49 @@ describe("scripts/board.ts — global labels (VSK-48)", () => {
     expect(l.isGlobal).toBe(false);
   }, 30_000);
 });
+
+describe("scripts/board.ts list — same order as the board (VSK-46 FR15)", () => {
+  const cleanList = () => prisma.project.deleteMany({ where: { key: "LST" } });
+
+  beforeAll(async () => {
+    await cleanList();
+    const p = await prisma.project.create({
+      data: {
+        name: "L",
+        key: "LST",
+        columns: { create: [{ name: "Open", order: 0 }, { name: "Closed", board: "acceptance", order: 1 }] },
+        labels: { create: { name: "claude" } },
+      },
+      include: { columns: { orderBy: { order: "asc" } }, labels: true },
+    });
+    const [open, closed] = p.columns;
+    const claude = { connect: { id: p.labels[0].id } };
+    // [number, column, position, Claude?]; 4 and 3 share a position.
+    for (const [number, col, order, isClaude] of [
+      [1, open, 0, true],
+      [4, open, 1, false],
+      [3, open, 1, false],
+      [2, open, 2, true],
+      [5, closed, 0, true],
+      [6, closed, 1, false],
+    ] as const) {
+      await prisma.ticket.create({
+        data: {
+          title: `t${number}`, number, order, projectId: p.id, columnId: col.id,
+          ...(isClaude && { labels: claude }),
+        },
+      });
+    }
+  });
+  afterAll(cleanList);
+
+  it("lists Claude tickets last in Open, stored order in Closed, in the same format", () => {
+    const r = board("list", "--project", "LST");
+    expect(r.code).toBe(0);
+    const lines = r.out.split("\n").filter((l) => l.startsWith("LST-"));
+    expect(lines.map((l) => l.split("|")[0].trim())).toEqual([
+      "LST-3", "LST-4", "LST-1", "LST-2", "LST-5", "LST-6",
+    ]);
+    expect(lines[0]).toBe("LST-3  | analysis   | Open       | t3");
+  }, 30_000);
+});

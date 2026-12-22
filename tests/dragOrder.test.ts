@@ -3,6 +3,7 @@ import {
   computeDropBeforeId,
   moveWithinColumn,
   autoScrollDir,
+  groupClaudeLast,
 } from "@/lib/dragOrder";
 
 // VSK-14: the decision logic behind the custom pointer-drag. The interaction
@@ -79,5 +80,42 @@ describe("autoScrollDir (edge proximity)", () => {
   it("does not scroll exactly at the band boundary", () => {
     expect(autoScrollDir(48, 0, 1000, 48)).toBe(0);
     expect(autoScrollDir(952, 0, 1000, 48)).toBe(0);
+  });
+});
+
+// VSK-46: Claude tickets are shown below all others, except in Closed.
+describe("groupClaudeLast", () => {
+  const t = (id: string, ...labels: string[]) => ({ id, labels: labels.map((name) => ({ name })) });
+  const ids = (tickets: { id: string }[]) => tickets.map((x) => x.id).join("");
+
+  it("puts Claude tickets last and keeps the order within both groups", () => {
+    const list = [t("a", "Claude"), t("b"), t("c", "Claude"), t("d", "bug")];
+    expect(ids(groupClaudeLast(list, "Open"))).toBe("bdac");
+  });
+
+  it("returns to the stored order when the label is removed", () => {
+    expect(ids(groupClaudeLast([t("a", "Claude"), t("b"), t("c")], "Open"))).toBe("bca");
+    expect(ids(groupClaudeLast([t("a"), t("b"), t("c")], "Open"))).toBe("abc");
+  });
+
+  it("matches the whole name in any case, also next to other labels", () => {
+    const list = [t("a", "bug", "claude"), t("b", "CLAUDE"), t("c", "Claude Code"), t("d")];
+    expect(ids(groupClaudeLast(list, "Developing"))).toBe("cdab");
+  });
+
+  it("leaves Closed in stored order but groups Cancelled and Accepted", () => {
+    const list = [t("a", "Claude"), t("b")];
+    expect(ids(groupClaudeLast(list, "Closed"))).toBe("ab");
+    expect(ids(groupClaudeLast(list, "Cancelled"))).toBe("ba");
+    expect(ids(groupClaudeLast(list, "Accepted"))).toBe("ba");
+  });
+
+  it("handles an empty column and never changes its input", () => {
+    expect(groupClaudeLast([], "Open")).toEqual([]);
+    const list = [t("a", "Claude"), t("b")];
+    const result = groupClaudeLast(list, "Open");
+    expect(ids(list)).toBe("ab");
+    expect(result[1]).toBe(list[0]);
+    expect(groupClaudeLast(list, "Closed")).not.toBe(list);
   });
 });

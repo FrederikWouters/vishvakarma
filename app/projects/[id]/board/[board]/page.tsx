@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { notFound } from "next/navigation";
 import Board from "@/components/Board";
-import { boardLabel, isBoardSlug } from "@/lib/boards";
+import { boardLabel, isBoardSlug, TICKET_ORDER_BY } from "@/lib/boards";
 import { computeExcerpt } from "@/lib/html";
 
 // Render on every request: the board is also written out-of-band by
@@ -30,7 +30,7 @@ export default async function BoardPage({
           orderBy: { order: "asc" },
           include: {
             tickets: {
-              orderBy: { order: "asc" },
+              orderBy: TICKET_ORDER_BY,
               include: { labels: { orderBy: { name: "asc" } } },
             },
           },

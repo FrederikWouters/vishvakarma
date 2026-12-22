@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+
 // Single source of truth for the three boards and their columns.
 
 export const BOARDS = [
@@ -38,3 +40,16 @@ export const CANCELLED_COLUMN = "Cancelled";
 
 // Global labels are available in every project and belong to this one (VSK-48).
 export const GLOBAL_LABELS_PROJECT_KEY = "VSK";
+
+// Tickets with this label are shown below all others in every column except
+// Closed, whose order shows what was finished when (VSK-46). Both are matched by
+// name, like CANCELLED_COLUMN.
+export const CLAUDE_LABEL = "Claude";
+export const CLOSED_COLUMN = "Closed";
+
+// Stored order of the tickets in a column. Older data can hold equal positions;
+// the ticket number then decides, so every reader sees the same order.
+export const TICKET_ORDER_BY: Prisma.TicketOrderByWithRelationInput[] = [
+  { order: "asc" },
+  { number: "asc" },
+];

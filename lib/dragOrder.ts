@@ -1,3 +1,6 @@
+import { CLAUDE_LABEL, CLOSED_COLUMN } from "./boards";
+import { sameLabelName } from "./labels";
+
 // Pure geometry / ordering helpers for the board's custom pointer-drag (VSK-14).
 //
 // The drag interaction itself (pointer capture, elementFromPoint hit-testing,
@@ -64,4 +67,19 @@ export function autoScrollDir(
   if (pointer - start < band) return -1;
   if (end - pointer < band) return 1;
   return 0;
+}
+
+/**
+ * The order in which a column shows its tickets: those labelled Claude below all
+ * others, each group in the order received; Closed keeps the order received
+ * (VSK-46). Returns a NEW array. A display rule only — `Ticket.order` stays the
+ * manual order — shared by the board and `scripts/board.ts list`.
+ */
+export function groupClaudeLast<T extends { labels: { name: string }[] }>(
+  tickets: T[],
+  columnName: string
+): T[] {
+  if (columnName === CLOSED_COLUMN) return tickets.slice();
+  const isClaude = (t: T) => t.labels.some((l) => sameLabelName(l.name, CLAUDE_LABEL));
+  return [...tickets.filter((t) => !isClaude(t)), ...tickets.filter(isClaude)];
 }
