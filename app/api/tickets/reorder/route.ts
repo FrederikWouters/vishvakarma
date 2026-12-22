@@ -22,13 +22,16 @@ import { revalidateBoards } from "@/lib/revalidate";
 export async function PATCH(req: Request) {
   const body = await req.json().catch(() => null);
   const columnId = typeof body?.columnId === "string" ? body.columnId : "";
-  const orderedIds: string[] = Array.isArray(body?.orderedIds)
-    ? body.orderedIds.filter((v: unknown): v is string => typeof v === "string")
+  const listed: unknown = body?.orderedIds;
+  const orderedIds: string[] = Array.isArray(listed)
+    ? listed.filter((v: unknown): v is string => typeof v === "string")
     : [];
 
-  if (!columnId || orderedIds.length === 0) {
+  // An empty list is valid: the last ticket was dragged out of the column
+  // (VSK-51). A non-empty list without a single text id is still a bad request.
+  if (!columnId || !Array.isArray(listed) || (listed.length > 0 && orderedIds.length === 0)) {
     return NextResponse.json(
-      { error: "columnId and a non-empty orderedIds are required" },
+      { error: "columnId and an orderedIds array of ticket ids are required" },
       { status: 400 }
     );
   }
@@ -59,7 +62,7 @@ export async function PATCH(req: Request) {
   // caller keep their place after the listed ids (in current order), so a
   // partial-lane call can't strand stale/duplicate `order` values.
   const extras = await prisma.ticket.findMany({
-    where: { columnId, id: { notIn: listedIds.length ? listedIds : ["\0"] } },
+    where: { columnId, ...(listedIds.length > 0 && { id: { notIn: listedIds } }) },
     orderBy: { order: "asc" },
     select: { id: true, order: true, columnId: true },
   });

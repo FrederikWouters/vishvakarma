@@ -291,6 +291,77 @@ describe("PATCH /api/tickets/reorder — cross-lane, diff-only (VSK-24)", () => 
   });
 });
 
+describe("PATCH /api/tickets/reorder — no listed ticket left (VSK-51)", () => {
+  // Real Postgres matters here: it rejects a zero character in text, which a
+  // mocked database would not show.
+  async function twoTickets(key: string) {
+    const p = await freshProject(key);
+    const col = p.columns[0];
+    const ids: string[] = [];
+    for (const [i, order] of [1, 4].entries()) {
+      const t = await prisma.ticket.create({
+        data: { columnId: col.id, projectId: p.id, number: i + 1, order, title: `t${i}` },
+      });
+      ids.push(t.id);
+    }
+    return { col, ids };
+  }
+
+  async function idsInOrder(columnId: string) {
+    const rows = await prisma.ticket.findMany({
+      where: { columnId },
+      orderBy: { order: "asc" },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  }
+
+  it("accepts an empty list for a column that has become empty", async () => {
+    const p = await freshProject("E0");
+    const res = await reorder(post({ columnId: p.columns[0].id, orderedIds: [] }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ count: 0, written: 0 });
+  });
+
+  it("keeps the column's tickets, in order, when the list is empty", async () => {
+    const { col, ids } = await twoTickets("E2");
+    const res = await reorder(post({ columnId: col.id, orderedIds: [] }));
+    expect(res.status).toBe(200);
+    expect(await idsInOrder(col.id)).toEqual(ids);
+  });
+
+  it("keeps both columns' tickets when the list only has another project's ids", async () => {
+    const a = await twoTickets("F1");
+    const b = await twoTickets("F2");
+    const res = await reorder(post({ columnId: a.col.id, orderedIds: b.ids }));
+    expect(res.status).toBe(200);
+    expect(await idsInOrder(a.col.id)).toEqual(a.ids);
+    expect(await idsInOrder(b.col.id)).toEqual(b.ids);
+  });
+
+  it("still returns 400 for an invalid request", async () => {
+    const p = await freshProject("E4");
+    const columnId = p.columns[0].id;
+    for (const body of [
+      { orderedIds: [] },
+      { columnId },
+      { columnId, orderedIds: "abc" },
+      { columnId, orderedIds: [1, null] },
+    ]) {
+      const res = await reorder(post(body));
+      expect(res.status, JSON.stringify(body)).toBe(400);
+      expect((await res.json()).error).toBe(
+        "columnId and an orderedIds array of ticket ids are required"
+      );
+    }
+  });
+
+  it("still returns 404 for an unknown column, also with an empty list", async () => {
+    const res = await reorder(post({ columnId: "nope", orderedIds: [] }));
+    expect(res.status).toBe(404);
+  });
+});
+
 describe("PATCH /api/tickets/[id] — failure signal the Board/modal surface (VSK-21)", () => {
   it("returns a non-ok status for a missing ticket so the client can alert & revert", async () => {
     const req = new Request("http://test/api/tickets/does-not-exist", {
