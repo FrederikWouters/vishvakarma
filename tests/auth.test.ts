@@ -214,6 +214,28 @@ describe("middleware matcher", () => {
     expect(re.test("/favicon.ico")).toBe(false);
   });
 
+  it("excludes only those exact paths, not everything that starts like them (VSK-53)", () => {
+    for (const p of [
+      "/loginx",
+      "/login/x",
+      "/login-help",
+      "/api/auth/loginx",
+      "/api/auth/login/x",
+      "/api/auth/logoutx",
+      "/icon.svgx",
+      "/iconxsvg",
+      "/favicon.ico/x",
+      "/apple-icon.png/x",
+      "/_next/staticx",
+      "/_next/imagex",
+    ]) {
+      expect(re.test(p), p).toBe(true);
+    }
+    for (const p of ["/icon.svg", "/apple-icon.png", "/_next/image"]) {
+      expect(re.test(p), p).toBe(false);
+    }
+  });
+
   it("gates all data API routes and pages", () => {
     for (const p of [
       "/",

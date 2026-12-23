@@ -112,6 +112,13 @@ export async function verifySession(
   }
 }
 
+// The gate itself, shared by the middleware and the root layout. Without a
+// configured password it is inert and lets everyone in (see middleware.ts).
+export async function hasAccess(token: string | undefined): Promise<boolean> {
+  const password = process.env.VSK_ACCESS_PASSWORD;
+  return !password || verifySession(password, token);
+}
+
 // Sanitise a post-login `from` destination so it can only ever be a same-origin
 // relative path — never an open redirect. Returns "/" for anything unsafe.
 //

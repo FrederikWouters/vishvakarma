@@ -12,15 +12,11 @@
 // (see lib/auth.ts), so the whole gate needs exactly one env var.
 
 import { NextResponse, type NextRequest } from "next/server";
-import { COOKIE_NAME, verifySession } from "@/lib/auth";
+import { COOKIE_NAME, hasAccess } from "@/lib/auth";
 
 export async function middleware(req: NextRequest) {
-  const password = process.env.VSK_ACCESS_PASSWORD;
-  // No password configured => gate disabled, never lock out (dev default-allow).
-  if (!password) return NextResponse.next();
-
-  const token = req.cookies.get(COOKIE_NAME)?.value;
-  if (await verifySession(password, token)) {
+  // Also true when no password is configured: gate disabled, never lock out.
+  if (await hasAccess(req.cookies.get(COOKIE_NAME)?.value)) {
     return NextResponse.next();
   }
 
@@ -41,9 +37,11 @@ export async function middleware(req: NextRequest) {
 // Fail-closed matcher: gate everything EXCEPT framework/static assets and the
 // auth surface (the /login page and the login/logout routes) — otherwise the
 // login page would redirect to itself. Any new /api/* data route is gated by
-// default. Reviewed against the 8 app/api data routes; none is excluded here.
+// default. The `$` matters: without it every address that merely starts like an
+// exception, such as /loginx, also skips the gate (VSK-53). Reviewed against the
+// 8 app/api data routes; none is excluded here.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|icon.svg|apple-icon.png|login|api/auth/login|api/auth/logout).*)",
+    "/((?!_next/static/|(?:_next/image|favicon\\.ico|icon\\.svg|apple-icon\\.png|login|api/auth/login|api/auth/logout)$).*)",
   ],
 };
