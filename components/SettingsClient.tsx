@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BOARDS, GLOBAL_LABELS_PROJECT_KEY } from "@/lib/boards";
 import { useDialogs } from "./Dialogs";
+import { labelStyle } from "@/lib/labelStyle";
 import { LIMITS } from "@/lib/limits";
 import { resolveInitialProject } from "@/lib/settingsProject";
 import {
@@ -310,7 +311,7 @@ export default function SettingsClient({
         )}
         {project.labels.map((l) => (
           <div key={l.id} className="settings-row">
-            <span className="chip chip-sm" style={{ backgroundColor: l.color }}>
+            <span className="chip chip-sm" style={labelStyle(l.color)}>
               {l.name}
             </span>
             {l.isGlobal && <span className="settings-global">Global</span>}
@@ -393,7 +394,7 @@ export default function SettingsClient({
           <h2 className="settings-heading">Global labels</h2>
           <ul className="modal-chips settings-global-list">
             {globals.map((l) => (
-              <li key={l.id} className="chip chip-sm" style={{ backgroundColor: l.color }}>
+              <li key={l.id} className="chip chip-sm" style={labelStyle(l.color)}>
                 {l.name}
               </li>
             ))}

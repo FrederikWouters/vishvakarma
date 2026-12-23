@@ -23,7 +23,7 @@ export default async function LoginPage({
       >
         <h1 className="page-title">Sign in</h1>
         {error ? (
-          <p className="subtle" role="alert" style={{ color: "#c0392b" }}>
+          <p className="form-error" role="alert">
             Incorrect password.
           </p>
         ) : null}

@@ -13,6 +13,7 @@ const TicketModal = dynamic(() => import("./TicketModal"), { ssr: false });
 import { useDialogs } from "./Dialogs";
 import { computeExcerpt } from "@/lib/html";
 import { addLabels } from "@/lib/labels";
+import { labelStyle } from "@/lib/labelStyle";
 import { LIMITS } from "@/lib/limits";
 import {
   autoScrollDir,
@@ -91,7 +92,7 @@ function TicketCardBody({
             <span
               key={l.id}
               className="chip chip-sm"
-              style={{ backgroundColor: l.color }}
+              style={labelStyle(l.color)}
             >
               {l.name}
             </span>

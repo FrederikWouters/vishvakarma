@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import type { Ticket, Label, SequenceColumn } from "./Board";
 import { RichTextEditor, sanitizeHtml, stripHtml } from "./RichText";
 import { useDialogs } from "./Dialogs";
+import { labelStyle } from "@/lib/labelStyle";
 import { LIMITS } from "@/lib/limits";
 import { trapTab } from "./focusTrap";
 
@@ -315,7 +316,7 @@ export default function TicketModal({
             <button
               key={l.id}
               className="chip chip-removable"
-              style={{ backgroundColor: l.color }}
+              style={labelStyle(l.color)}
               onClick={() => toggleLabel(l)}
               title="Remove label"
             >
@@ -330,7 +331,7 @@ export default function TicketModal({
               <button
                 key={l.id}
                 className="chip chip-add"
-                style={{ borderColor: l.color, color: l.color }}
+                style={labelStyle(l.color)}
                 onClick={() => toggleLabel(l)}
                 title="Add label"
               >

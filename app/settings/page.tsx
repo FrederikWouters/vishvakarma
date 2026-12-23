@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/db";
+import { cookies } from "next/headers";
 import SettingsClient from "@/components/SettingsClient";
+import ThemeSettings from "@/components/ThemeSettings";
 import { resolveInitialProject } from "@/lib/settingsProject";
+import { resolveTheme, THEME_COOKIE } from "@/lib/theme";
 
 // Render on every request — direct DB writes (scripts/board.ts) bypass
 // revalidatePath, so caching would serve stale data until a redeploy (VSK-38).
@@ -15,6 +18,7 @@ export default async function SettingsPage({
   searchParams: Promise<{ project?: string }>;
 }) {
   const { project: requestedProject } = await searchParams;
+  const theme = resolveTheme((await cookies()).get(THEME_COOKIE)?.value);
   const projects = await prisma.project.findMany({
     orderBy: { createdAt: "desc" },
     include: {
@@ -50,6 +54,7 @@ export default async function SettingsPage({
   return (
     <div>
       <h1 className="page-title">Settings</h1>
+      <ThemeSettings initialTheme={theme} />
       {data.length === 0 ? (
         <p className="subtle">No projects yet. Create one from the home page first.</p>
       ) : (

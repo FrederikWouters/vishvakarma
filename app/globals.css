@@ -7,6 +7,64 @@
   --muted: #9aa3b2;
   --accent: #6ea8fe;
   --accent-strong: #3b82f6;
+  --on-accent: #ffffff;
+  --topbar: #171a21;
+  --on-topbar: #e6e8ec;
+  --topbar-muted: #9aa3b2;
+  --danger: #ef4444;
+  --danger-text: #ff6b6b;
+  --error-text: #c0392b;
+  --backdrop: rgba(0, 0, 0, 0.55);
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-drag: 0 12px 28px rgba(0, 0, 0, 0.35);
+  --shadow-modal: 0 20px 60px rgba(0, 0, 0, 0.5);
+  /* Corners, from small to large. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 7px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-pill: 999px;
+  --font-body: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Only used by the rules of the light theme. */
+  --border-strong: var(--border);
+  --font-head: var(--font-body);
+}
+
+/* Drafting table, the light theme (VSK-5). The dark values above are the
+   default. Rules only this theme needs are further down. */
+:root[data-theme="drafting-table"] {
+  color-scheme: light;
+  --bg: #dbe6de;
+  --panel: #edf3ee;
+  --panel-2: #ffffff;
+  --border: #b3c4b9;
+  --border-strong: #6c8276;
+  --text: #16241e;
+  --muted: #4a5d53;
+  --accent: #a3154a;
+  --accent-strong: #1d4a3c;
+  --topbar: #1d4a3c;
+  --on-topbar: #ffffff;
+  --topbar-muted: #ffffff;
+  --danger: #a83210;
+  --danger-text: #a83210;
+  --error-text: #a83210;
+  --backdrop: rgba(22, 36, 30, 0.5);
+  --shadow-menu: 0 4px 14px rgba(22, 36, 30, 0.18);
+  --shadow-drag: 0 10px 24px rgba(22, 36, 30, 0.28);
+  --shadow-modal: 0 18px 44px rgba(22, 36, 30, 0.3);
+  --radius-xs: 2px;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 2px;
+  --radius-2xl: 2px;
+  --radius-pill: 2px;
+  --font-body: var(--font-barlow), ui-sans-serif, system-ui, sans-serif;
+  --font-head: var(--font-barlow-semi), var(--font-body);
 }
 
 * {
@@ -19,7 +77,7 @@ body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  font-family: var(--font-body);
 }
 
 a {
@@ -33,7 +91,8 @@ a {
   height: 52px;
   padding: 0 20px;
   border-bottom: 1px solid var(--border);
-  background: var(--panel);
+  background: var(--topbar);
+  color: var(--on-topbar);
 }
 
 .brand {
@@ -66,7 +125,7 @@ main {
 .sidebar-home {
   display: block;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   font-weight: 600;
   font-size: 13px;
   color: var(--muted);
@@ -99,7 +158,7 @@ main {
   border: none;
   color: var(--text);
   padding: 7px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   font: inherit;
   font-weight: 600;
   font-size: 13px;
@@ -144,7 +203,7 @@ main {
   padding: 6px 10px;
   font-size: 13px;
   color: var(--muted);
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
 }
 
 .sidebar-board:hover {
@@ -198,7 +257,7 @@ main {
   color: var(--text);
   background: var(--panel-2);
   border: 1px solid var(--muted);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 .board-filter select:focus-visible {
   outline: 2px solid var(--accent);
@@ -254,9 +313,9 @@ main {
   min-width: 180px;
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   padding: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-menu);
 }
 
 .dropdown-item {
@@ -265,7 +324,7 @@ main {
   text-align: left;
   background: transparent;
   color: var(--text);
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   padding: 8px 10px;
   font-size: 13px;
   font-weight: 600;
@@ -317,7 +376,7 @@ main {
   padding: 16px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   transition: border-color 0.15s;
 }
 
@@ -344,7 +403,7 @@ textarea {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 8px 10px;
   font: inherit;
 }
@@ -357,9 +416,9 @@ textarea:focus {
 
 button {
   background: var(--accent-strong);
-  color: white;
+  color: var(--on-accent);
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 8px 14px;
   font: inherit;
   font-weight: 600;
@@ -396,7 +455,7 @@ button:hover {
   flex: 0 0 280px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-2xl);
   padding: 12px;
   min-height: 120px;
 }
@@ -420,7 +479,7 @@ button:hover {
 
 .column-count {
   background: var(--panel-2);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   padding: 1px 8px;
   font-size: 12px;
 }
@@ -429,7 +488,7 @@ button:hover {
   position: relative;
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   /* Vertical padding raised by 0.5rem each side => tickets are 1rem taller. */
   padding: 18px 12px;
   margin-bottom: 8px;
@@ -453,7 +512,7 @@ button:hover {
   pointer-events: none;
   cursor: grabbing;
   opacity: 1;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-drag);
   transform-origin: top left;
   will-change: transform;
 }
@@ -468,7 +527,7 @@ button:hover {
 .ticket-gap {
   margin-bottom: 8px;
   border: 2px dashed var(--accent);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: var(--panel);
   box-sizing: border-box;
   transition: height 140ms ease-out;
@@ -532,7 +591,7 @@ body.board-dragging {
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: 16px;
   line-height: 1;
@@ -552,9 +611,9 @@ body.board-dragging {
   min-width: 180px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   padding: 6px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-menu);
 }
 
 .ticket-menu-item {
@@ -563,7 +622,7 @@ body.board-dragging {
   text-align: left;
   background: transparent;
   color: var(--text);
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   padding: 8px 10px;
   font-size: 13px;
   font-weight: 600;
@@ -580,7 +639,7 @@ body.board-dragging {
 }
 
 .ticket-menu-item.danger {
-  color: #ff6b6b;
+  color: var(--danger-text);
 }
 
 /* Bottom Advance / Back buttons */
@@ -594,7 +653,7 @@ body.board-dragging {
 .move-btn {
   background: transparent;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-md);
   padding: 3px 10px;
   font-size: 12px;
   font-weight: 600;
@@ -638,7 +697,7 @@ body.board-dragging {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--backdrop);
   display: flex;
   /* Centre modals on screen (VSK-11), not pinned to the top. */
   align-items: center;
@@ -654,9 +713,9 @@ body.board-dragging {
   overflow-y: auto;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-2xl);
   padding: 18px 20px 20px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-modal);
 }
 
 .modal-head {
@@ -681,7 +740,7 @@ body.board-dragging {
   color: var(--text);
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 4px 10px;
   cursor: pointer;
   white-space: nowrap;
@@ -700,9 +759,9 @@ body.board-dragging {
   min-width: 180px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 4px 0;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-menu);
   z-index: 10;
 }
 .status-dropdown-group {
@@ -759,7 +818,7 @@ body.board-dragging {
   width: 100%;
   background: var(--panel-2);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   color: var(--text);
   padding: 8px 10px;
   font: inherit;
@@ -783,13 +842,15 @@ body.board-dragging {
   margin-top: 6px;
 }
 
+/* --label is the stored colour of the label (lib/labelStyle.ts). */
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   border: none;
-  border-radius: 999px;
-  color: #fff;
+  border-radius: var(--radius-pill);
+  background-color: var(--label);
+  color: var(--on-accent);
   font-size: 12px;
   font-weight: 600;
   padding: 3px 10px;
@@ -805,6 +866,7 @@ body.board-dragging {
 .chip-add {
   background: transparent;
   border: 1px solid;
+  color: var(--label);
   cursor: pointer;
 }
 
@@ -865,7 +927,7 @@ body.board-dragging {
   background: var(--panel-2);
   border: 1px solid var(--border);
   color: var(--text);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 7px 14px;
   font: inherit;
   font-weight: 600;
@@ -881,7 +943,7 @@ body.board-dragging {
 .btn-primary {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .ticket {
@@ -916,19 +978,19 @@ body.board-dragging {
 }
 
 .btn-danger {
-  background: #ef4444;
-  border-color: #ef4444;
-  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-accent);
 }
 
 /* ── Settings page + top-bar link (VSK-12) ─────────────────────── */
 .topbar-link {
   margin-left: auto;
-  color: var(--muted);
+  color: var(--topbar-muted);
   font-size: 13px;
   font-weight: 600;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 .topbar-link:hover {
   background: var(--panel-2);
@@ -986,7 +1048,7 @@ body.board-dragging {
   padding: 7px 10px;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   margin-bottom: 6px;
 }
 .settings-row-name {
@@ -1058,7 +1120,7 @@ body.board-dragging {
 /* ── Rich-text description editor (VSK-9) ──────────────────────── */
 .rte {
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   background: var(--panel-2);
 }
@@ -1076,7 +1138,7 @@ body.board-dragging {
   background: transparent;
   border: 1px solid transparent;
   color: var(--muted);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 3px 8px;
   font-size: 12px;
   font-weight: 700;
@@ -1117,15 +1179,15 @@ body.board-dragging {
 .rte-editor code {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 1px 4px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-code);
   font-size: 12px;
 }
 .rte-editor pre {
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
   /* Code blocks keep their own horizontal scroll (intentional), but capped at
      the container width so a wide <pre> scrolls itself and never widens the
@@ -1136,7 +1198,7 @@ body.board-dragging {
 .rte-editor pre code { background: none; border: none; padding: 0; }
 .rte-editor details {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 6px 10px;
   margin: 6px 0;
   background: var(--bg);
@@ -1198,7 +1260,7 @@ body.board-dragging {
 .desc-skeleton {
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--panel-2);
   display: flex;
   flex-direction: column;
@@ -1207,7 +1269,7 @@ body.board-dragging {
 }
 .desc-skeleton-line {
   height: 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--border);
   animation: desc-pulse 1.2s ease-in-out infinite;
 }
@@ -1220,7 +1282,7 @@ body.board-dragging {
 .desc-error {
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--panel-2);
   color: var(--muted);
   display: flex;
@@ -1231,6 +1293,281 @@ body.board-dragging {
 .btn-sm {
   font-size: 12px;
   padding: 4px 10px;
+}
+
+/* ── General settings: theme choice (VSK-5) ────────────────────── */
+.theme-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 24px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.theme-options .modal-label {
+  margin-top: 0;
+  padding: 0;
+}
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.theme-option input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.theme-option input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.form-error {
+  color: var(--error-text);
+}
+
+/* ── Drafting table, the light theme (VSK-5) ───────────────────── */
+/* Flat sheets, thin lines and square corners. :where() adds no weight, so these
+   rules win from the ones above by order only, and the narrow-screen rules
+   below still win from these. */
+/* Next's own 404 page follows the system's dark mode, not the app's theme. */
+html[data-theme="drafting-table"] body {
+  background: var(--bg);
+  color: var(--text);
+}
+:where([data-theme="drafting-table"]) :is(a, button, input, select, textarea, .rte-editor):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+:where([data-theme="drafting-table"]) .rte-editor:focus-visible {
+  outline-offset: -3px;
+}
+:where([data-theme="drafting-table"]) .topbar a:focus-visible {
+  outline-color: var(--on-topbar);
+}
+:where([data-theme="drafting-table"]) :is(.brand, .page-title, .column-title, .modal-key, .dialog-title, .settings-heading) {
+  font-family: var(--font-head);
+  font-weight: 600;
+  letter-spacing: normal;
+}
+:where([data-theme="drafting-table"]) :is(.rte-editor h2, .rte-editor h3, .project-card .name) {
+  font-family: var(--font-head);
+  font-weight: 600;
+}
+:where([data-theme="drafting-table"]) .brand {
+  font-size: 22px;
+}
+:where([data-theme="drafting-table"]) .modal-key {
+  font-size: 16px;
+}
+:where([data-theme="drafting-table"]) :is(.dialog-title, .settings-heading, .project-card .name) {
+  font-size: 18px;
+}
+:where([data-theme="drafting-table"]) .page-title {
+  font-size: 25px;
+}
+:where([data-theme="drafting-table"]) .topbar-link {
+  font-size: 14px;
+}
+:where([data-theme="drafting-table"]) .topbar-link:hover {
+  background: var(--on-topbar);
+  color: var(--topbar);
+}
+:where([data-theme="drafting-table"]) .sidebar {
+  background: var(--bg);
+}
+:where([data-theme="drafting-table"]) :is(.sidebar-home, .sidebar-project-btn, .sidebar-board, .board-tab, .board-filter) {
+  font-size: 14px;
+}
+:where([data-theme="drafting-table"]) :is(.sidebar-home, .sidebar-project-btn, .sidebar-board):hover,
+:where([data-theme="drafting-table"]) .sidebar-home.active {
+  background: var(--panel);
+}
+:where([data-theme="drafting-table"]) .sidebar-boards {
+  border-left: none;
+}
+:where([data-theme="drafting-table"]) .sidebar-board {
+  border-radius: var(--radius-sm);
+}
+:where([data-theme="drafting-table"]) .sidebar-board.active {
+  margin-left: 0;
+  border-left: none;
+  background: var(--panel-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+:where([data-theme="drafting-table"]) :is(.board-toolbar, .settings-heading) {
+  border-bottom-color: var(--border-strong);
+}
+:where([data-theme="drafting-table"]) .board-tab {
+  border: 1px solid transparent;
+  border-bottom: none;
+}
+:where([data-theme="drafting-table"]) .board-tab.active {
+  border-color: var(--border-strong);
+  background: var(--panel);
+  color: var(--accent);
+}
+/* Lanes touch each other, like one ruled sheet. */
+:where([data-theme="drafting-table"]) .board {
+  gap: 0;
+  align-items: stretch;
+}
+:where([data-theme="drafting-table"]) .column + .column {
+  margin-left: -1px;
+}
+:where([data-theme="drafting-table"]) .column.drag-over {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+}
+:where([data-theme="drafting-table"]) .column-title {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 17px;
+  text-transform: none;
+}
+:where([data-theme="drafting-table"]) .column-count {
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+}
+:where([data-theme="drafting-table"]) :is(.settings-row, .project-card) {
+  background: var(--panel-2);
+}
+:where([data-theme="drafting-table"]) .ticket:hover {
+  border-color: var(--border-strong);
+}
+:where([data-theme="drafting-table"]) .ticket-id {
+  font-size: 12.5px;
+  letter-spacing: normal;
+}
+:where([data-theme="drafting-table"]) .ticket-title {
+  font-size: 15px;
+}
+:where([data-theme="drafting-table"]) .ticket-desc {
+  font-size: 13.5px;
+}
+:where([data-theme="drafting-table"]) .move-btn {
+  font-size: 13px;
+}
+:where([data-theme="drafting-table"]) :is(.add-ticket, .ticket-menu, .status-dropdown-menu, .modal) {
+  border-color: var(--border-strong);
+}
+:where([data-theme="drafting-table"]) .add-ticket:hover {
+  border-color: var(--accent);
+}
+:where([data-theme="drafting-table"]) :is(.ticket-menu, .status-dropdown-menu) {
+  background: var(--panel-2);
+}
+:where([data-theme="drafting-table"]) :is(.ticket-menu-item, .status-dropdown-trigger, .status-dropdown-item) {
+  font-size: 14px;
+}
+:where([data-theme="drafting-table"]) :is(.ticket-menu-item:not(:disabled), .status-dropdown-item):hover,
+:where([data-theme="drafting-table"]) :is(.ticket-menu-btn, .move-btn, .rte-btn, .modal-close):hover {
+  background: var(--bg);
+}
+:where([data-theme="drafting-table"]) :is(input, textarea, .modal-input, .board-filter select, .status-dropdown-trigger, .btn, .rte) {
+  border-color: var(--border-strong);
+}
+:where([data-theme="drafting-table"]) :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+:where([data-theme="drafting-table"]) :is(.modal-label, .settings-board-head) {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+:where([data-theme="drafting-table"]) .status-dropdown-group {
+  font-size: 12.5px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+:where([data-theme="drafting-table"]) :is(.btn-sm, .rte-btn, .modal-manage-labels, .settings-global, .settings-count) {
+  font-size: 13.5px;
+}
+:where([data-theme="drafting-table"]) .settings-newlabel-caption {
+  font-size: 13.5px;
+}
+:where([data-theme="drafting-table"]) button:hover {
+  filter: none;
+}
+:where([data-theme="drafting-table"]) .btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+:where([data-theme="drafting-table"]) .btn-primary {
+  border-color: var(--accent-strong);
+}
+:where([data-theme="drafting-table"]) .btn-danger {
+  border-color: var(--danger);
+}
+:where([data-theme="drafting-table"]) :is(.btn-primary, .inline-form button):hover:not(:disabled) {
+  border-color: var(--text);
+  background: var(--text);
+}
+:where([data-theme="drafting-table"]) .rte-btn.active {
+  border-color: var(--border-strong);
+  color: var(--accent);
+}
+:where([data-theme="drafting-table"]) .rte-editor :is(code, pre) {
+  background: var(--panel);
+}
+:where([data-theme="drafting-table"]) .rte-editor pre code {
+  background: none;
+}
+:where([data-theme="drafting-table"]) .rte-editor :is(th, td) {
+  border-color: var(--border-strong);
+}
+/* A light tint of the label's colour, with text mixed from it and the text
+   colour: readable for every colour (tests/theme.test.ts). */
+:where([data-theme="drafting-table"]) .chip {
+  border: 1px solid color-mix(in srgb, var(--label) 45%, #fff);
+  background-color: color-mix(in srgb, var(--label) 13%, #fff);
+  color: color-mix(in srgb, var(--label) 35%, var(--text));
+  font-size: 13px;
+}
+:where([data-theme="drafting-table"]) .chip-sm {
+  font-size: 12.5px;
+}
+:where([data-theme="drafting-table"]) .chip-add {
+  border: 1px dashed color-mix(in srgb, var(--label) 70%, var(--text));
+  background-color: var(--panel-2);
+}
+/* The editor draws a spoiler as [data-type=details] with an empty button. */
+:where([data-theme="drafting-table"]) .rte-editor [data-type="details"] {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+}
+:where([data-theme="drafting-table"]) .rte-editor [data-type="details"] > div {
+  flex: 1;
+  min-width: 0;
+  padding-top: 3px;
+}
+:where([data-theme="drafting-table"]) .rte-editor [data-type="details"] > button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+}
+:where([data-theme="drafting-table"]) .rte-editor [data-type="details"] > button::before {
+  content: "▸";
+}
+:where([data-theme="drafting-table"]) .rte-editor [data-type="details"].is-open > button::before {
+  content: "▾";
 }
 
 /* ── Narrow screens (VSK-49) ───────────────────────────────────── */
@@ -1260,5 +1597,94 @@ body.board-dragging {
   }
   .board-filter select {
     height: 44px;
+  }
+
+  /* Every button and link is at least 44px high, in both themes (VSK-5). */
+  button,
+  select,
+  input:not([type="radio"]) {
+    min-height: 44px;
+  }
+  .brand,
+  .topbar-link,
+  .board-tab,
+  .modal-manage-labels {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .sidebar-home,
+  .sidebar-board {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .theme-option {
+    min-height: 44px;
+  }
+  .ticket-id,
+  .ticket-title {
+    padding-right: 36px;
+  }
+  .ticket-menu-btn {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+  .ticket-menu {
+    top: 42px;
+  }
+  .ticket-menu-item,
+  .status-dropdown-item {
+    font-size: 15px;
+  }
+  .ticket-actions {
+    gap: 8px;
+  }
+  .move-btn {
+    padding: 3px 14px;
+    font-size: 14px;
+  }
+  .modal-close,
+  .rte-btn {
+    min-width: 44px;
+  }
+  /* The spoiler button has no text; at this size it needs an arrow. */
+  .rte-editor [data-type="details"] {
+    display: flex;
+    gap: 4px;
+  }
+  .rte-editor [data-type="details"] > div {
+    flex: 1;
+    min-width: 0;
+    padding-top: 11px;
+  }
+  .rte-editor [data-type="details"] > button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: none;
+    color: var(--accent);
+  }
+  .rte-editor [data-type="details"] > button::before {
+    content: "▸";
+  }
+  .rte-editor [data-type="details"].is-open > button::before {
+    content: "▾";
+  }
+  /* Two rows of four: eight do not fit next to each other. The circle stays
+     small; the room around it can be tapped too. */
+  .swatches {
+    flex-wrap: wrap;
+    max-width: 188px;
+  }
+  .swatch {
+    width: 44px;
+    height: 44px;
+    padding: 7px;
+    background-clip: content-box;
   }
 }
