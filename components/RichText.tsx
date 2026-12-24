@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useEditor, EditorContent, useEditorState, type Editor } from "@tiptap/react";
 import { editorExtensions } from "./richTextExtensions";
 import { toInitialHtml } from "@/lib/html";
+import { isPhone } from "@/lib/phone";
 
 // Re-exported for existing importers; the implementations live in lib/html.
 export { sanitizeHtml, stripHtml } from "@/lib/html";
@@ -152,13 +154,21 @@ function Toolbar({ editor }: { editor: Editor | null }) {
 
 export function RichTextEditor({
   initialValue,
+  editable = true,
+  toolbarSlot,
   onChange,
 }: {
   initialValue: string;
+  /** False shows the text only; spoilers still open. */
+  editable?: boolean;
+  /** Puts the toolbar in that element instead of above the text (VSK-52). */
+  toolbarSlot?: HTMLElement | null;
   /** `changed` is false again when the text is back to what it was (VSK-54). */
   onChange: (html: string, changed: boolean) => void;
 }) {
   const original = useRef("");
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
   const editor = useEditor({
     extensions: editorExtensions,
     // Seed once from the stored HTML (or legacy plain text). We never re-push
@@ -167,13 +177,17 @@ export function RichTextEditor({
     content: toInitialHtml(initialValue),
     // App Router SSR: do not render during SSR, avoids hydration mismatch.
     immediatelyRender: false,
+    editable,
     editorProps: {
-      attributes: {
-        class: "rte-editor",
-        role: "textbox",
-        "aria-multiline": "true",
-        "aria-label": "Ticket description",
-      },
+      attributes: (): Record<string, string> =>
+        editableRef.current
+          ? {
+              class: "rte-editor",
+              role: "textbox",
+              "aria-multiline": "true",
+              "aria-label": "Ticket description",
+            }
+          : { class: "rte-editor" },
     },
     onCreate: ({ editor }) => {
       // At its first step the editor adds an empty line after a closing list or
@@ -188,9 +202,27 @@ export function RichTextEditor({
     },
   });
 
+  // The same editor all the time, so the text, the cursor and "undo" stay.
+  useEffect(() => {
+    if (editor && editor.isEditable !== editable) editor.setEditable(editable, false);
+  }, [editor, editable]);
+
+  // The keyboard of a phone takes half of the screen when it opens. Keep the line
+  // that is being typed in view.
+  useEffect(() => {
+    const area = window.visualViewport;
+    if (!editor || !area) return;
+    const onResize = () => {
+      if (editor.isFocused && isPhone()) editor.commands.scrollIntoView();
+    };
+    area.addEventListener("resize", onResize);
+    return () => area.removeEventListener("resize", onResize);
+  }, [editor]);
+
+  const toolbar = <Toolbar editor={editor} />;
   return (
     <div className="rte">
-      <Toolbar editor={editor} />
+      {editable && (toolbarSlot ? createPortal(toolbar, toolbarSlot) : toolbar)}
       <EditorContent editor={editor} />
     </div>
   );

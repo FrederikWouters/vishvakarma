@@ -11,7 +11,7 @@ export function trapTab(e: KeyboardEvent, container: HTMLElement | null) {
   const first = focusables[0];
   const last = focusables[focusables.length - 1];
   const active = document.activeElement;
-  if (e.shiftKey && active === first) {
+  if (e.shiftKey && (active === first || active === container)) {
     e.preventDefault();
     last.focus();
   } else if (!e.shiftKey && active === last) {

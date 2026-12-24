@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useVisibleArea } from "@/lib/phone";
 import { trapTab } from "./focusTrap";
 
 type PromptOpts = {
@@ -52,6 +53,9 @@ export function useDialogs(): DialogApi {
 
 export function DialogProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<DialogState | null>(null);
+  // Here, because this component is around every page: for the dialogs and the
+  // ticket window.
+  useVisibleArea();
 
   const prompt = useCallback(
     (opts: PromptOpts) =>

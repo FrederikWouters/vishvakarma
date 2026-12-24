@@ -1,10 +1,13 @@
 "use client";
 
 import {
+  Fragment,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useCallback,
+  type ComponentProps,
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from "react";
@@ -12,8 +15,10 @@ import { flushSync } from "react-dom";
 import type { Ticket, Label, SequenceColumn } from "./Board";
 import { RichTextEditor, sanitizeHtml, stripHtml } from "./RichText";
 import { useDialogs } from "./Dialogs";
+import { BOARDS } from "@/lib/boards";
 import { labelStyle } from "@/lib/labelStyle";
 import { LIMITS } from "@/lib/limits";
+import { usePhone } from "@/lib/phone";
 import { trapTab } from "./focusTrap";
 
 /** The shape the modal passes back on save — includes description so the board
@@ -99,6 +104,24 @@ function StatusDropdown({
   );
 }
 
+// The title on a phone: as high as its text, so all of it can be read.
+function TitleArea({
+  areaRef,
+  ...props
+}: { areaRef: RefObject<HTMLTextAreaElement | null> } & ComponentProps<"textarea">) {
+  useLayoutEffect(() => {
+    function fit() {
+      const area = areaRef.current!;
+      area.style.height = "auto";
+      area.style.height = `${area.scrollHeight + 2}px`; // 2: its borders
+    }
+    fit();
+    window.addEventListener("resize", fit); // the phone is turned
+    return () => window.removeEventListener("resize", fit);
+  }, [areaRef, props.value]);
+  return <textarea ref={areaRef} rows={1} {...props} />;
+}
+
 export default function TicketModal({
   ticket,
   projectId,
@@ -140,6 +163,59 @@ export default function TicketModal({
   const modalRef = useRef<HTMLDivElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const dialogs = useDialogs();
+
+  // On a phone the window opens for reading, and Edit makes the title and the
+  // description fields (VSK-52). A wide screen shows them as fields right away.
+  const phone = usePhone();
+  const [editing, setEditing] = useState(false);
+  const [labelsOpen, setLabelsOpen] = useState(false);
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
+  const titleAreaRef = useRef<HTMLTextAreaElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const descRef = useRef<HTMLDivElement>(null);
+  const titleCaret = useRef<[number, number] | null>(null);
+  const readAt = useRef<{ el: Element; top: number } | null>(null);
+  // Folding a phone can switch the layout while the user is typing.
+  const [layout, setLayout] = useState(phone);
+  if (layout !== phone) {
+    setLayout(phone);
+    // The page still has the old layout here.
+    const active = document.activeElement;
+    const field = phone ? titleRef.current : titleAreaRef.current;
+    const inTitle = !!field && field === active;
+    if (inTitle) titleCaret.current = [field.selectionStart ?? 0, field.selectionEnd ?? 0];
+    if (phone && (inTitle || descRef.current?.contains(active))) setEditing(true);
+  }
+  useLayoutEffect(() => {
+    // The title is another element in each layout: put the cursor back.
+    const field = phone ? titleAreaRef.current : titleRef.current;
+    if (!titleCaret.current || !field) return;
+    const [start, end] = titleCaret.current;
+    titleCaret.current = null;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(start, end);
+  }, [phone, editing]);
+
+  function startEditing() {
+    // The first paragraph in view.
+    const top = bodyRef.current!.getBoundingClientRect().top;
+    const el =
+      [...descRef.current!.querySelectorAll(".rte-editor > *")].find(
+        (e) => e.getBoundingClientRect().bottom > top
+      ) ?? descRef.current!;
+    readAt.current = { el, top: el.getBoundingClientRect().top };
+    setEditing(true);
+  }
+  useLayoutEffect(() => {
+    // Same place in the text as before, although the fields need more room. No
+    // field gets the focus: the user taps where the typing should start.
+    // Once the toolbar is there: it moves the text down.
+    if (!toolbarSlot || readAt.current === null) return;
+    const shift = readAt.current.el.getBoundingClientRect().top - readAt.current.top;
+    readAt.current = null;
+    if (bodyRef.current!.scrollTop > 0) bodyRef.current!.scrollTop += shift;
+    modalRef.current?.focus({ preventScroll: true });
+  }, [toolbarSlot]);
 
   // Fetch the full ticket (including description) on mount.
   const fetchDescription = useCallback(async () => {
@@ -204,7 +280,7 @@ export default function TicketModal({
     onKeepOpen();
     (focused instanceof HTMLElement && focused !== document.body
       ? focused
-      : titleRef.current
+      : (titleRef.current ?? modalRef.current)
     )?.focus();
   }
   const requestClose = () => leaveOrAsk(onClose);
@@ -239,7 +315,8 @@ export default function TicketModal({
       if (e.key === "Escape" && !e.repeat) requestCloseRef.current();
     }
     window.addEventListener("keydown", onKey);
-    titleRef.current?.focus();
+    // On a phone no field: that would open the keyboard.
+    (titleRef.current ?? modalRef.current)?.focus();
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
@@ -353,9 +430,144 @@ export default function TicketModal({
 
   const unusedLabels = allLabels.filter((l) => !hasLabel(l.id));
 
+  const titleField = {
+    className: "modal-input",
+    value: title,
+    maxLength: LIMITS.ticketTitle,
+    "aria-label": "Title",
+    onChange: (e: { target: { value: string } }) => setTitle(e.target.value.replace(/\n/g, " ")),
+  };
+
+  const descriptionPart = descLoading ? (
+    <div className="desc-skeleton" aria-busy="true" aria-label="Loading description">
+      <div className="desc-skeleton-line" style={{ width: "90%" }} />
+      <div className="desc-skeleton-line" style={{ width: "70%" }} />
+      <div className="desc-skeleton-line" style={{ width: "80%" }} />
+    </div>
+  ) : descError ? (
+    <div className="desc-error" role="alert">
+      <span>Could not load description.</span>
+      <button className="btn btn-sm" onClick={fetchDescription}>
+        Retry
+      </button>
+    </div>
+  ) : (
+    <RichTextEditor
+      initialValue={description}
+      editable={!phone || editing}
+      toolbarSlot={phone ? toolbarSlot : null}
+      onChange={(html, isChanged) => {
+        setDescription(html);
+        setDescChanged(isChanged);
+      }}
+    />
+  );
+
+  const labelsPart = (
+    <>
+      <div className="modal-chips">
+        {labels.length === 0 && <span className="subtle">None</span>}
+        {labels.map((l) => (
+          <button
+            key={l.id}
+            className="chip chip-removable"
+            style={labelStyle(l.color)}
+            onClick={() => toggleLabel(l)}
+            title="Remove label"
+          >
+            {l.name} <span aria-hidden>×</span>
+          </button>
+        ))}
+      </div>
+
+      {unusedLabels.length > 0 && (
+        <div className="modal-chips modal-chips-add">
+          {unusedLabels.map((l) => (
+            <button
+              key={l.id}
+              className="chip chip-add"
+              style={labelStyle(l.color)}
+              onClick={() => toggleLabel(l)}
+              title="Add label"
+            >
+              + {l.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="modal-newlabel">
+        <input
+          className="modal-input modal-input-inline"
+          value={newName}
+          maxLength={LIMITS.labelName}
+          placeholder="New label…"
+          onChange={(e) => setNewName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              createLabel();
+            }
+          }}
+        />
+        <div className="swatches">
+          {PALETTE.map((c) => (
+            <button
+              key={c}
+              className={`swatch${newColor === c ? " selected" : ""}`}
+              style={{ backgroundColor: c }}
+              onClick={() => setNewColor(c)}
+              aria-label={`Color ${c}`}
+            />
+          ))}
+        </div>
+        <button className="btn" onClick={createLabel} disabled={!newName.trim()}>
+          Add
+        </button>
+      </div>
+
+      {/* Deep-link to Settings pre-scoped to THIS ticket's project, so the
+          labels managed there match the ones offered here (VSK-28 FR1/FR2).
+          A real <a href> — keyboard-focusable and new-tab friendly. */}
+      <a
+        className="modal-manage-labels"
+        href={`/settings?project=${projectId}`}
+        onClick={openSettings}
+      >
+        Manage labels in Settings →
+      </a>
+    </>
+  );
+
+  const ticketKey = (
+    <span className="modal-key">
+      {projectKey}-{ticket.number}
+    </span>
+  );
+  const closeButton = (
+    <button className="modal-close" onClick={requestClose} aria-label="Close">
+      ×
+    </button>
+  );
+  const saveButton = (
+    <button
+      ref={saveRef}
+      className="btn btn-primary"
+      onClick={save}
+      // Holding Enter must not save again after each failed save (VSK-55).
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && e.repeat) e.preventDefault();
+      }}
+      // A phone has no Cancel; a grey Save shows that nothing has changed.
+      disabled={saving || (phone && !changed)}
+    >
+      {saving ? "Saving…" : "Save"}
+    </button>
+  );
+
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop ticket-backdrop"
       // Selecting text and letting go out here also gives a click. Only a click
       // that started here closes the window.
       onMouseDown={(e) => {
@@ -367,150 +579,119 @@ export default function TicketModal({
     >
       <div
         ref={modalRef}
-        className="modal"
+        className={`modal ticket-window${phone && !editing ? " reading" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={`Ticket ${projectKey}-${ticket.number}`}
+        tabIndex={phone ? -1 : undefined}
         // No typing or closing while a save is running.
         inert={saving}
         onKeyDown={(e) => trapTab(e, modalRef.current)}
       >
-        <div className="modal-head">
-          <span className="modal-key">
-            {projectKey}-{ticket.number}
-          </span>
-          <StatusDropdown
-            sequence={sequence}
-            value={selectedColumnId}
-            onChange={setSelectedColumnId}
-          />
-          <button className="modal-close" onClick={requestClose} aria-label="Close">
-            ×
-          </button>
-        </div>
-
-        <label className="modal-label">Title</label>
-        <input
-          ref={titleRef}
-          className="modal-input"
-          value={title}
-          maxLength={LIMITS.ticketTitle}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-
-        <label className="modal-label">Description</label>
-        {descLoading ? (
-          <div className="desc-skeleton" aria-busy="true" aria-label="Loading description">
-            <div className="desc-skeleton-line" style={{ width: "90%" }} />
-            <div className="desc-skeleton-line" style={{ width: "70%" }} />
-            <div className="desc-skeleton-line" style={{ width: "80%" }} />
-          </div>
-        ) : descError ? (
-          <div className="desc-error" role="alert">
-            <span>Could not load description.</span>
-            <button className="btn btn-sm" onClick={fetchDescription}>
-              Retry
-            </button>
+        {phone ? (
+          <div className="modal-head">
+            {closeButton}
+            {ticketKey}
+            {!editing && (
+              <button className="btn" onClick={startEditing}>
+                Edit
+              </button>
+            )}
+            {saveButton}
+            {editing && <div className="toolbar-slot" ref={setToolbarSlot} />}
           </div>
         ) : (
-          <RichTextEditor
-            initialValue={description}
-            onChange={(html, isChanged) => {
-              setDescription(html);
-              setDescChanged(isChanged);
-            }}
-          />
+          <div className="modal-head">
+            {ticketKey}
+            <StatusDropdown
+              sequence={sequence}
+              value={selectedColumnId}
+              onChange={setSelectedColumnId}
+            />
+            {closeButton}
+          </div>
         )}
 
-        <label className="modal-label">Labels</label>
-        <div className="modal-chips">
-          {labels.length === 0 && <span className="subtle">None</span>}
-          {labels.map((l) => (
-            <button
-              key={l.id}
-              className="chip chip-removable"
-              style={labelStyle(l.color)}
-              onClick={() => toggleLabel(l)}
-              title="Remove label"
-            >
-              {l.name} <span aria-hidden>×</span>
-            </button>
-          ))}
-        </div>
+        {/* On a wide screen this element does nothing (display: contents). The
+            description stays the same element in both layouts, with its key, so
+            the editor survives a switch. */}
+        <div className="modal-body" ref={bodyRef}>
+          {!phone ? (
+            <Fragment key="title">
+              <label className="modal-label">Title</label>
+              <input ref={titleRef} {...titleField} />
+            </Fragment>
+          ) : editing ? (
+            <TitleArea key="title-area" areaRef={titleAreaRef} {...titleField} />
+          ) : (
+            <h2 key="title-text" className="ticket-heading">
+              {title}
+            </h2>
+          )}
 
-        {unusedLabels.length > 0 && (
-          <div className="modal-chips modal-chips-add">
-            {unusedLabels.map((l) => (
+          {phone && (
+            <div key="meta" className="ticket-meta">
+              <label>
+                Status
+                <select
+                  autoComplete="off"
+                  value={selectedColumnId}
+                  onChange={(e) => setSelectedColumnId(e.target.value)}
+                >
+                  {BOARDS.map((b) => (
+                    <optgroup key={b.slug} label={b.label}>
+                      {sequence
+                        .filter((c) => c.board === b.slug)
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                    </optgroup>
+                  ))}
+                </select>
+              </label>
               <button
-                key={l.id}
-                className="chip chip-add"
-                style={labelStyle(l.color)}
-                onClick={() => toggleLabel(l)}
-                title="Add label"
+                className="btn"
+                aria-expanded={labelsOpen}
+                onClick={() => setLabelsOpen((open) => !open)}
               >
-                + {l.name}
+                Labels <span aria-hidden>{labelsOpen ? "▴" : "▾"}</span>
               </button>
-            ))}
+              {!labelsOpen &&
+                labels.map((l) => (
+                  <span key={l.id} className="chip" style={labelStyle(l.color)}>
+                    {l.name}
+                  </span>
+                ))}
+              {labelsOpen && <div className="ticket-labels-edit">{labelsPart}</div>}
+            </div>
+          )}
+
+          {!phone && (
+            <label key="description-label" className="modal-label">
+              Description
+            </label>
+          )}
+          <div key="description" ref={descRef}>
+            {descriptionPart}
+            {phone && !editing && descLoaded && !stripHtml(description) && (
+              <p className="subtle">No description.</p>
+            )}
           </div>
-        )}
 
-        <div className="modal-newlabel">
-          <input
-            className="modal-input modal-input-inline"
-            value={newName}
-            maxLength={LIMITS.labelName}
-            placeholder="New label…"
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                createLabel();
-              }
-            }}
-          />
-          <div className="swatches">
-            {PALETTE.map((c) => (
-              <button
-                key={c}
-                className={`swatch${newColor === c ? " selected" : ""}`}
-                style={{ backgroundColor: c }}
-                onClick={() => setNewColor(c)}
-                aria-label={`Color ${c}`}
-              />
-            ))}
-          </div>
-          <button className="btn" onClick={createLabel} disabled={!newName.trim()}>
-            Add
-          </button>
-        </div>
-
-        {/* Deep-link to Settings pre-scoped to THIS ticket's project, so the
-            labels managed there match the ones offered here (VSK-28 FR1/FR2).
-            A real <a href> — keyboard-focusable and new-tab friendly. */}
-        <a
-          className="modal-manage-labels"
-          href={`/settings?project=${projectId}`}
-          onClick={openSettings}
-        >
-          Manage labels in Settings →
-        </a>
-
-        <div className="modal-actions">
-          <button className="btn" onClick={requestClose}>
-            Cancel
-          </button>
-          <button
-            ref={saveRef}
-            className="btn btn-primary"
-            onClick={save}
-            // Holding Enter must not save again after each failed save (VSK-55).
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && e.repeat) e.preventDefault();
-            }}
-            disabled={saving}
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
+          {!phone && (
+            <Fragment key="rest">
+              <label className="modal-label">Labels</label>
+              {labelsPart}
+              <div className="modal-actions">
+                <button className="btn" onClick={requestClose}>
+                  Cancel
+                </button>
+                {saveButton}
+              </div>
+            </Fragment>
+          )}
         </div>
       </div>
     </div>

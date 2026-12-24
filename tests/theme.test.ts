@@ -160,8 +160,8 @@ describe("globals.css", () => {
 
   it("only uses tokens that exist", () => {
     const used = new Set([...css.matchAll(/var\(--([\w-]+)/g)].map((m) => m[1]));
-    // Set by the label itself and by next/font.
-    for (const name of ["label", "font-barlow", "font-barlow-semi"]) used.delete(name);
+    // Set by the label itself, by next/font and by lib/phone.ts.
+    for (const name of ["label", "font-barlow", "font-barlow-semi", "visible-top", "visible-height"]) used.delete(name);
     expect([...used].filter((name) => !(name in dark))).toEqual([]);
   });
 });
