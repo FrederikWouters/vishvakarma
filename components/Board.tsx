@@ -50,6 +50,11 @@ export type ColumnData = {
 
 export type SequenceColumn = { id: string; name: string; board: string };
 
+// An open ticket window is one step in the browser history, so Back closes it
+// (VSK-54). The step holds the ticket's id under this key.
+const HISTORY_KEY = "vskTicket";
+const historyTicketId = (): string | null => window.history.state?.[HISTORY_KEY] ?? null;
+
 // Tuning for the custom pointer-drag (VSK-14).
 const MOVE_THRESHOLD = 7; // px before a mouse press becomes a drag
 const HOLD_MS = 180; // press-and-hold to start a drag on touch
@@ -141,6 +146,56 @@ export default function Board({
     // server and no extra step in the browser history.
     window.history.replaceState(null, "", boardHref(projectId, board, labelId));
   }
+
+  // The ticket window follows the browser history (VSK-54).
+  const mayCloseRef = useRef<(() => boolean) | null>(null);
+  const closing = useRef(false);
+
+  function addTicketStep(ticketId: string) {
+    // Without an address: only a step, no work for the Next.js router.
+    if (historyTicketId() !== ticketId) {
+      window.history.pushState({ [HISTORY_KEY]: ticketId }, "");
+    }
+  }
+  function openTicket(ticketId: string) {
+    addTicketStep(ticketId);
+    setModalTicketId(ticketId);
+  }
+  function closeTicket() {
+    if (closing.current) return;
+    // Back is already done when the browser's button was used.
+    if (!historyTicketId()) return setModalTicketId(null);
+    closing.current = true;
+    window.history.back(); // followHistory closes the window
+  }
+  function followHistory() {
+    const id = historyTicketId();
+    // A window with changes stays open, and asks. If the user keeps it, it gets
+    // its step back (onKeepOpen).
+    if (!id && !closing.current && mayCloseRef.current?.() === false) return;
+    closing.current = false;
+    if (id && !columnsRef.current.some((c) => c.tickets.some((t) => t.id === id))) {
+      window.history.back(); // the ticket is no longer on this board
+      return;
+    }
+    if (id) {
+      // Forward: this step can still have the address of an earlier filter.
+      const href = boardHref(projectId, board, filterId);
+      if (window.location.pathname + window.location.search !== href) {
+        window.history.replaceState({ [HISTORY_KEY]: id }, "", href);
+      }
+    }
+    setModalTicketId(id);
+  }
+  const followHistoryRef = useRef(followHistory);
+  followHistoryRef.current = followHistory;
+  useEffect(() => {
+    // After a reload, or Back from another page, the step can be a ticket's.
+    if (historyTicketId()) followHistoryRef.current();
+    const onPop = () => followHistoryRef.current();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // Drag visuals (drive rendering).
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -702,7 +757,7 @@ export default function Board({
                         // Back/Advance) or while the options menu is open.
                         if ((e.target as HTMLElement).closest("button")) return;
                         if (openMenuId) return;
-                        setModalTicketId(t.id);
+                        openTicket(t.id);
                       }}
                     >
                       {(() => {
@@ -859,7 +914,9 @@ export default function Board({
             projectId={projectId}
             projectKey={projectKey}
             sequence={sequence}
-            onClose={() => setModalTicketId(null)}
+            mayCloseRef={mayCloseRef}
+            onClose={closeTicket}
+            onKeepOpen={() => addTicketStep(t.id)}
             onSaved={(updated, newColumnId) => {
               // Compute excerpt from description returned by the modal, then
               // discard description so it never enters board state.

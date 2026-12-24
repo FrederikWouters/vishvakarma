@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  type MouseEvent as ReactMouseEvent,
+  type RefObject,
+} from "react";
+import { flushSync } from "react-dom";
 import type { Ticket, Label, SequenceColumn } from "./Board";
 import { RichTextEditor, sanitizeHtml, stripHtml } from "./RichText";
 import { useDialogs } from "./Dialogs";
@@ -96,14 +104,21 @@ export default function TicketModal({
   projectId,
   projectKey,
   sequence,
+  mayCloseRef,
   onClose,
+  onKeepOpen,
   onSaved,
 }: {
   ticket: Ticket;
   projectId: string;
   projectKey: string;
   sequence: SequenceColumn[];
+  /** For the browser's Back: true when the window can close. Otherwise the
+   *  window stays, and asks what to do if there are unsaved changes. */
+  mayCloseRef: RefObject<(() => boolean) | null>;
   onClose: () => void;
+  /** The window stays open after a question or a failed save. */
+  onKeepOpen: () => void;
   onSaved: (t: SavedTicket, newColumnId?: string) => void;
 }) {
   const [title, setTitle] = useState(ticket.title);
@@ -114,6 +129,7 @@ export default function TicketModal({
    *  user saves, we omit description from the PATCH body so the existing DB
    *  value is preserved (the endpoint only updates description when present). */
   const [descLoaded, setDescLoaded] = useState(false);
+  const [descChanged, setDescChanged] = useState(false);
   const [selectedColumnId, setSelectedColumnId] = useState(ticket.columnId);
   const [labels, setLabels] = useState<Label[]>(ticket.labels);
   const [allLabels, setAllLabels] = useState<Label[]>([]);
@@ -122,6 +138,7 @@ export default function TicketModal({
   const [saving, setSaving] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
   const modalRef = useRef<HTMLDivElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
   const dialogs = useDialogs();
 
   // Fetch the full ticket (including description) on mount.
@@ -153,17 +170,96 @@ export default function TicketModal({
       .catch(() => setAllLabels([]));
   }, [projectId]);
 
-  // Close on Esc.
+  const hasLabel = (id: string) => labels.some((l) => l.id === id);
+
+  // Unsaved changes (VSK-54).
+  const changed =
+    title !== ticket.title ||
+    descChanged ||
+    selectedColumnId !== ticket.columnId ||
+    newName.trim() !== "" ||
+    labels.length !== ticket.labels.length ||
+    !ticket.labels.every((l) => hasLabel(l.id));
+  const asking = useRef(false);
+  const leaving = useRef(false);
+  const pressedOutside = useRef(false);
+
+  // Runs `leave` at once, or after the user agrees to lose the changes. While a
+  // save is running the window stays; it closes by itself when that succeeds.
+  async function leaveOrAsk(leave: () => void) {
+    if (saving || asking.current) return;
+    if (!changed) return leave();
+    asking.current = true;
+    const focused = document.activeElement;
+    const discard = await dialogs.confirm({
+      title: "Discard changes?",
+      message: "Your changes to this ticket are not saved.",
+      confirmText: "Discard",
+      cancelText: "Keep editing",
+      danger: true,
+      cancelFirst: true,
+    });
+    asking.current = false;
+    if (discard) return leave();
+    onKeepOpen();
+    (focused instanceof HTMLElement && focused !== document.body
+      ? focused
+      : titleRef.current
+    )?.focus();
+  }
+  const requestClose = () => leaveOrAsk(onClose);
+
+  function openSettings(e: ReactMouseEvent<HTMLAnchorElement>) {
+    // Only when it replaces this page; a new tab leaves the window as it is.
+    if (!changed || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const { href } = e.currentTarget;
+    leaveOrAsk(() => {
+      leaving.current = true;
+      window.location.assign(href);
+    });
+  }
+
+  // The listeners below live as long as the window and call the latest version.
+  const requestCloseRef = useRef(requestClose);
+  requestCloseRef.current = requestClose;
+  useEffect(() => {
+    mayCloseRef.current = () => {
+      if (!saving && !changed) return true;
+      requestCloseRef.current();
+      return false;
+    };
+    return () => {
+      mayCloseRef.current = null;
+    };
+  }, [mayCloseRef, saving, changed]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.repeat) requestCloseRef.current();
     }
     window.addEventListener("keydown", onKey);
     titleRef.current?.focus();
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
 
-  const hasLabel = (id: string) => labels.some((l) => l.id === id);
+  // Reload, closing the tab and other links: the browser asks.
+  useEffect(() => {
+    if (!changed) return;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (!leaving.current) e.preventDefault();
+    };
+    // "Back" can restore this page with the changes still in it.
+    const onShow = () => {
+      leaving.current = false;
+    };
+    window.addEventListener("beforeunload", onLeave);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.removeEventListener("beforeunload", onLeave);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [changed]);
 
   function toggleLabel(label: Label) {
     setLabels((prev) =>
@@ -189,6 +285,17 @@ export default function TicketModal({
     return label;
   }
 
+  async function saveFailed() {
+    // The window stays open so the user's edits aren't lost (VSK-21).
+    await dialogs.alert({
+      title: "Couldn't save ticket",
+      message: "Your changes weren't saved. Please try again.",
+    });
+    flushSync(() => setSaving(false)); // the window accepts focus again
+    saveRef.current?.focus();
+    onKeepOpen();
+  }
+
   async function save() {
     setSaving(true);
     try {
@@ -198,7 +305,8 @@ export default function TicketModal({
       let finalLabels = labels;
       if (newName.trim()) {
         const created = await createLabel();
-        if (created && !finalLabels.some((l) => l.id === created.id)) {
+        if (!created) return saveFailed();
+        if (!finalLabels.some((l) => l.id === created.id)) {
           finalLabels = [...finalLabels, created];
         }
       }
@@ -222,15 +330,7 @@ export default function TicketModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patchBody),
       });
-      if (!res.ok) {
-        // Surface the failure instead of silently returning; the modal stays
-        // open so the user's edits aren't lost (VSK-21).
-        await dialogs.alert({
-          title: "Couldn't save ticket",
-          message: "Your changes weren't saved. Please try again.",
-        });
-        return;
-      }
+      if (!res.ok) return saveFailed();
       const updated = await res.json();
       const newColumnId = selectedColumnId !== ticket.columnId ? selectedColumnId : undefined;
       onSaved(
@@ -243,29 +343,36 @@ export default function TicketModal({
         },
         newColumnId,
       );
+      // `saving` stays on, so nothing can be saved again until the window is gone.
       onClose();
     } catch {
       // Network error / fetch threw — don't leave the button stuck on "Saving…".
-      await dialogs.alert({
-        title: "Couldn't save ticket",
-        message: "Your changes weren't saved. Please try again.",
-      });
-    } finally {
-      setSaving(false);
+      return saveFailed();
     }
   }
 
   const unusedLabels = allLabels.filter((l) => !hasLabel(l.id));
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      // Selecting text and letting go out here also gives a click. Only a click
+      // that started here closes the window.
+      onMouseDown={(e) => {
+        pressedOutside.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && pressedOutside.current) requestClose();
+      }}
+    >
       <div
         ref={modalRef}
         className="modal"
         role="dialog"
         aria-modal="true"
         aria-label={`Ticket ${projectKey}-${ticket.number}`}
-        onClick={(e) => e.stopPropagation()}
+        // No typing or closing while a save is running.
+        inert={saving}
         onKeyDown={(e) => trapTab(e, modalRef.current)}
       >
         <div className="modal-head">
@@ -277,7 +384,7 @@ export default function TicketModal({
             value={selectedColumnId}
             onChange={setSelectedColumnId}
           />
-          <button className="modal-close" onClick={onClose} aria-label="Close">
+          <button className="modal-close" onClick={requestClose} aria-label="Close">
             ×
           </button>
         </div>
@@ -306,7 +413,13 @@ export default function TicketModal({
             </button>
           </div>
         ) : (
-          <RichTextEditor initialValue={description} onChange={setDescription} />
+          <RichTextEditor
+            initialValue={description}
+            onChange={(html, isChanged) => {
+              setDescription(html);
+              setDescChanged(isChanged);
+            }}
+          />
         )}
 
         <label className="modal-label">Labels</label>
@@ -374,15 +487,19 @@ export default function TicketModal({
         {/* Deep-link to Settings pre-scoped to THIS ticket's project, so the
             labels managed there match the ones offered here (VSK-28 FR1/FR2).
             A real <a href> — keyboard-focusable and new-tab friendly. */}
-        <a className="modal-manage-labels" href={`/settings?project=${projectId}`}>
+        <a
+          className="modal-manage-labels"
+          href={`/settings?project=${projectId}`}
+          onClick={openSettings}
+        >
           Manage labels in Settings →
         </a>
 
         <div className="modal-actions">
-          <button className="btn" onClick={onClose}>
+          <button className="btn" onClick={requestClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" onClick={save} disabled={saving}>
+          <button ref={saveRef} className="btn btn-primary" onClick={save} disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </button>
         </div>

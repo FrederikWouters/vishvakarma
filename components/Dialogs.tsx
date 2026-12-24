@@ -26,6 +26,8 @@ type ConfirmOpts = {
   confirmText?: string;
   cancelText?: string;
   danger?: boolean;
+  /** Focus starts on Cancel, and Enter never confirms by itself (VSK-54). */
+  cancelFirst?: boolean;
 };
 type AlertOpts = { title: string; message?: string; confirmText?: string };
 
@@ -86,6 +88,8 @@ function DialogHost({ state, close }: { state: DialogState; close: () => void })
   const [value, setValue] = useState(initial);
   const inputRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const cancelFirst = state.kind === "confirm" && state.opts.cancelFirst;
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const inputId = useId();
@@ -113,12 +117,20 @@ function DialogHost({ state, close }: { state: DialogState; close: () => void })
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") cancel();
-      if (e.key === "Enter" && state.kind !== "prompt") accept();
+      if (e.key === "Escape") {
+        // This key is for the dialog only, not for a ticket window behind it.
+        e.stopImmediatePropagation();
+        if (!e.repeat) cancel();
+      }
+      if (e.key === "Enter" && state.kind !== "prompt" && !cancelFirst) {
+        // The same key press must not reach the button that gets the focus next.
+        e.preventDefault();
+        accept();
+      }
     }
-    window.addEventListener("keydown", onKey);
-    (state.kind === "prompt" ? inputRef.current : confirmRef.current)?.focus();
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    (state.kind === "prompt" ? inputRef : cancelFirst ? cancelRef : confirmRef).current?.focus();
+    return () => window.removeEventListener("keydown", onKey, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -174,7 +186,7 @@ function DialogHost({ state, close }: { state: DialogState; close: () => void })
 
         <div className="modal-actions">
           {state.kind !== "alert" && (
-            <button className="btn" onClick={cancel}>
+            <button ref={cancelRef} className="btn" onClick={cancel}>
               {state.kind === "confirm" ? state.opts.cancelText ?? "Cancel" : "Cancel"}
             </button>
           )}

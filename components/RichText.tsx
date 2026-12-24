@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef } from "react";
 import { useEditor, EditorContent, useEditorState, type Editor } from "@tiptap/react";
 import { editorExtensions } from "./richTextExtensions";
 import { toInitialHtml } from "@/lib/html";
@@ -154,8 +155,10 @@ export function RichTextEditor({
   onChange,
 }: {
   initialValue: string;
-  onChange: (html: string) => void;
+  /** `changed` is false again when the text is back to what it was (VSK-54). */
+  onChange: (html: string, changed: boolean) => void;
 }) {
+  const original = useRef("");
   const editor = useEditor({
     extensions: editorExtensions,
     // Seed once from the stored HTML (or legacy plain text). We never re-push
@@ -172,7 +175,17 @@ export function RichTextEditor({
         "aria-label": "Ticket description",
       },
     },
-    onUpdate: ({ editor }) => onChange(editor.getHTML()),
+    onCreate: ({ editor }) => {
+      // At its first step the editor adds an empty line after a closing list or
+      // table. Let it do that now, so it does not look like a change by the user.
+      const { state, view } = editor;
+      view.dispatch(state.tr.setMeta("preventUpdate", true).setMeta("addToHistory", false));
+      original.current = editor.getHTML();
+    },
+    onUpdate: ({ editor }) => {
+      const html = editor.getHTML();
+      onChange(html, html !== original.current);
+    },
   });
 
   return (
