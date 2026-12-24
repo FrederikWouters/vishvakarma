@@ -57,7 +57,6 @@ const historyTicketId = (): string | null => window.history.state?.[HISTORY_KEY]
 
 // Tuning for the custom pointer-drag (VSK-14).
 const MOVE_THRESHOLD = 7; // px before a mouse press becomes a drag
-const HOLD_MS = 180; // press-and-hold to start a drag on touch
 const EDGE_BAND = 48; // px from an edge that triggers auto-scroll
 const SCROLL_SPEED = 14; // px per frame while auto-scrolling
 const SNAP_MS = 150; // settle animation on drop
@@ -521,9 +520,10 @@ export default function Board({
   }
 
   function onCardPointerDown(e: React.PointerEvent<HTMLDivElement>, ticket: Ticket, colId: string) {
-    // Left button only for mouse; let the ⋯ menu / Back / Advance buttons work;
-    // don't start a drag while a menu is open.
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // Only a mouse drags, with its left button (VSK-52): a finger scrolls and
+    // taps. Asked per press, because a device can have both. Let the ⋯ menu /
+    // Back / Advance buttons work; don't start a drag while a menu is open.
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button")) return;
     if (openMenuId) return;
 
@@ -534,17 +534,11 @@ export default function Board({
     const grabDx = startX - rect.left;
     const grabDy = startY - rect.top;
     const pointerId = e.pointerId;
-    const isTouch = e.pointerType !== "mouse";
     let active = false;
-    let holdTimer: number | null = null;
 
     const activate = () => {
       if (active) return;
       active = true;
-      if (holdTimer != null) {
-        clearTimeout(holdTimer);
-        holdTimer = null;
-      }
       try {
         cardEl.setPointerCapture(pointerId);
       } catch {
@@ -573,12 +567,6 @@ export default function Board({
       if (ev.pointerId !== pointerId) return;
       const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
       if (!active) {
-        if (isTouch) {
-          // Movement before the hold fires = the user is scrolling, not
-          // dragging → abandon the pending drag and let the browser scroll.
-          if (dist > MOVE_THRESHOLD) cleanup();
-          return;
-        }
         if (dist > MOVE_THRESHOLD) activate();
         else return;
       }
@@ -594,8 +582,8 @@ export default function Board({
       if (!active) return; // never activated → a plain tap; let onClick open modal
       ev.preventDefault();
       suppressClick.current = true; // swallow the click that follows the drop
-      // Self-heal: on touch a drop may emit no click, which would otherwise
-      // leave the flag set and swallow the next genuine tap.
+      // Self-heal: a drop may emit no click, which would otherwise leave the
+      // flag set and swallow the next genuine click.
       window.setTimeout(() => {
         suppressClick.current = false;
       }, 350);
@@ -609,10 +597,6 @@ export default function Board({
     };
 
     const cleanup = () => {
-      if (holdTimer != null) {
-        clearTimeout(holdTimer);
-        holdTimer = null;
-      }
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
@@ -621,7 +605,6 @@ export default function Board({
     window.addEventListener("pointermove", onMove, { passive: false });
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
-    if (isTouch) holdTimer = window.setTimeout(activate, HOLD_MS);
   }
 
   // Animate the carried card into the opened gap, then commit the reorder.
