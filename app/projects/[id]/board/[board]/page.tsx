@@ -15,10 +15,10 @@ export default async function BoardPage({
   searchParams,
 }: {
   params: Promise<{ id: string; board: string }>;
-  searchParams: Promise<{ label?: string | string[] }>;
+  searchParams: Promise<{ label?: string | string[]; column?: string | string[] }>;
 }) {
   const { id, board } = await params;
-  const { label: requestedLabel } = await searchParams;
+  const { label: requestedLabel, column: requestedColumn } = await searchParams;
   if (!isBoardSlug(board)) notFound();
 
   // These reads are independent (the sequence keys off the route `id`, not
@@ -79,6 +79,7 @@ export default async function BoardPage({
           sequence={sequence}
           labels={labels}
           initialLabelId={resolveLabelId(labels, requestedLabel)}
+          initialColumnId={project.columns.find((c) => c.id === requestedColumn)?.id ?? null}
           initialColumns={project.columns.map((c) => ({
             id: c.id,
             name: c.name,

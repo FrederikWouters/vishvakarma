@@ -114,9 +114,13 @@ main {
 }
 
 /* Sidebar */
-/* Its button in the top bar and its own head are for phones only (VSK-52). */
+/* For phones only (VSK-52). */
 .menu-open,
-.sidebar-head {
+.sidebar-head,
+.column-bar,
+.column-empty,
+.ticket-menu-title,
+.phone-only {
   display: none;
 }
 .sidebar {
@@ -1653,6 +1657,83 @@ html[data-theme="drafting-table"] body {
   body:has(:popover-open) {
     overflow: hidden;
   }
+  /* The board shows one column, chosen in a bar that stays in view (VSK-52). */
+  html {
+    /* What gets the focus must not end up behind that bar (WCAG 2.4.11). */
+    scroll-padding: 64px 0 12px;
+  }
+  .board-header {
+    margin-bottom: 4px;
+  }
+  .board-toolbar {
+    gap: 0 12px;
+    margin-bottom: 0;
+  }
+  .column-bar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    gap: 8px;
+    margin: 0 -12px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .column-bar select {
+    flex: 1;
+    min-width: 0;
+    padding: 0 8px;
+    border: 1px solid var(--muted);
+    border-radius: var(--radius-lg);
+    background: var(--panel-2);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+  }
+  .column-bar select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .column-bar .btn {
+    flex: none;
+  }
+  .board-filter-empty {
+    margin: 8px 0;
+  }
+  .board {
+    display: block;
+    padding: 8px 0 0;
+    overflow: visible;
+  }
+  .column {
+    min-height: 0;
+    padding: 0;
+    border: none;
+    background: none;
+  }
+  .column + .column {
+    margin-left: 0;
+  }
+  .phone-hidden,
+  .column-title,
+  .add-ticket,
+  .wide-only {
+    display: none;
+  }
+  .column-empty {
+    display: block;
+    margin: 20px 0;
+    color: var(--muted);
+    text-align: center;
+  }
+  .phone-only {
+    display: inline;
+  }
+  .ticket {
+    padding: 12px;
+  }
+
   /* The three tabs fit on one line at 360px. */
   .board-tab {
     padding: 8px 10px;
@@ -1700,19 +1781,40 @@ html[data-theme="drafting-table"] body {
     height: 44px;
     font-size: 20px;
   }
+  /* At the bottom of the screen, so all of it can be reached. */
   .ticket-menu {
-    top: 42px;
+    position: fixed;
+    inset: auto 0 0;
+    max-height: 100%;
+    overflow-y: auto;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .ticket-menu-title {
+    display: block;
+    padding: 6px 10px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .dropdown-backdrop {
+    background: var(--backdrop);
   }
   .ticket-menu-item,
   .status-dropdown-item {
     font-size: 15px;
   }
   .ticket-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
+  .advance-btn {
+    grid-column: 2;
+  }
   .move-btn {
-    padding: 3px 14px;
+    padding: 3px 8px;
     font-size: 14px;
+    overflow-wrap: anywhere;
   }
   .modal-close,
   .rte-btn {

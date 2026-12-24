@@ -15,6 +15,7 @@ import { computeExcerpt } from "@/lib/html";
 import { addLabels } from "@/lib/labels";
 import { labelStyle } from "@/lib/labelStyle";
 import { LIMITS } from "@/lib/limits";
+import { isPhone } from "@/lib/phone";
 import {
   autoScrollDir,
   computeDropBeforeId,
@@ -60,6 +61,8 @@ const MOVE_THRESHOLD = 7; // px before a mouse press becomes a drag
 const EDGE_BAND = 48; // px from an edge that triggers auto-scroll
 const SCROLL_SPEED = 14; // px per frame while auto-scrolling
 const SNAP_MS = 150; // settle animation on drop
+
+const DOUBLE_TAP_MS = 500; // a second tap on Back/Advance within this is an accident
 
 type DragState = {
   ticketId: string;
@@ -107,6 +110,14 @@ function TicketCardBody({
   );
 }
 
+// On a tablet the menu of the last ticket can fall outside the board, which then
+// scrolls by itself. With a mouse this stays as it was.
+function showWholeMenu(menu: HTMLElement | null) {
+  if (menu && window.matchMedia?.("(pointer: coarse)").matches) {
+    menu.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+}
+
 export default function Board({
   projectId,
   projectKey,
@@ -114,6 +125,7 @@ export default function Board({
   sequence,
   labels,
   initialLabelId,
+  initialColumnId,
   initialColumns,
 }: {
   projectId: string;
@@ -122,6 +134,7 @@ export default function Board({
   sequence: SequenceColumn[];
   labels: Label[];
   initialLabelId: string | null;
+  initialColumnId?: string | null;
   initialColumns: ColumnData[];
 }) {
   // Tickets are kept in stored order; groupClaudeLast gives the order shown.
@@ -143,7 +156,37 @@ export default function Board({
     setFilterId(labelId);
     // Next.js keeps its router in step with replaceState. No request to the
     // server and no extra step in the browser history.
-    window.history.replaceState(null, "", boardHref(projectId, board, labelId));
+    window.history.replaceState(null, "", boardHref(projectId, board, labelId, columnId));
+  }
+
+  // A phone shows one column, chosen from a list (VSK-52). The styles hide the
+  // others, so the server does not need to know the screen. The choice is in the
+  // address, like the filter: a reload keeps it.
+  const [columnId, setColumnId] = useState<string | null>(initialColumnId ?? null);
+  const phoneColumn = columns.find((c) => c.id === columnId) ?? columns[0];
+  const columnRef = useRef<HTMLSelectElement | null>(null);
+
+  function changeColumn(id: string) {
+    setColumnId(id);
+    window.history.replaceState(null, "", boardHref(projectId, board, filterId, id));
+    // From halfway a long column: start at the top of the new one.
+    const bar = columnRef.current!.parentElement!;
+    const top = bar.nextElementSibling!.getBoundingClientRect().top - bar.offsetHeight;
+    if (top < 0) window.scrollBy(0, top);
+  }
+
+  // Read out by screen readers.
+  const [message, setMessage] = useState("");
+
+  const cardOf = (id: string) =>
+    boardRef.current?.querySelector<HTMLElement>(`[data-ticket-id="${CSS.escape(id)}"]`);
+  /** On a phone: to the options of a ticket, or else the column list. A ticket in
+   *  a column that is not shown cannot take the focus. */
+  function focusOnPhone(ticketId?: string) {
+    if (!isPhone()) return;
+    const card = ticketId ? cardOf(ticketId) : null;
+    const button = card?.offsetParent && card.querySelector<HTMLElement>(".ticket-menu-btn");
+    (button || columnRef.current)?.focus({ preventScroll: true });
   }
 
   // The ticket window follows the browser history (VSK-54).
@@ -179,13 +222,20 @@ export default function Board({
     }
     if (id) {
       // Forward: this step can still have the address of an earlier filter.
-      const href = boardHref(projectId, board, filterId);
+      const href = boardHref(projectId, board, filterId, columnId);
       if (window.location.pathname + window.location.search !== href) {
         window.history.replaceState({ [HISTORY_KEY]: id }, "", href);
       }
     }
     setModalTicketId(id);
   }
+  // The window is gone: back to the ticket it was about.
+  const lastOpened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!modalTicketId && lastOpened.current) focusOnPhone(lastOpened.current);
+    lastOpened.current = modalTicketId;
+  }, [modalTicketId]);
+
   const followHistoryRef = useRef(followHistory);
   followHistoryRef.current = followHistory;
   useEffect(() => {
@@ -225,7 +275,7 @@ export default function Board({
       confirmText: "Add",
       maxLength: LIMITS.ticketTitle,
     });
-    if (!title?.trim()) return;
+    if (!title?.trim()) return focusOnPhone();
     // The API returns a Prisma-shaped ticket (with description, no excerpt).
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let created: any = null;
@@ -262,9 +312,17 @@ export default function Board({
       columnId: created.columnId,
       labels: created.labels.map(({ id, name, color }: Label) => ({ id, name, color })),
     };
-    setColumns((prev) =>
-      prev.map((c) => (c.id === columnId ? { ...c, tickets: [...c.tickets, ticket] } : c))
+    flushSync(() =>
+      setColumns((prev) =>
+        prev.map((c) => (c.id === columnId ? { ...c, tickets: [...c.tickets, ticket] } : c))
+      )
     );
+    setMessage(`${projectKey}-${ticket.number} added`);
+    if (isPhone()) {
+      // It is at the end of the column, and the button can be used from anywhere.
+      cardOf(ticket.id)?.scrollIntoView({ block: "nearest" });
+      focusOnPhone(ticket.id);
+    }
     if (filterId && !isVisible(ticket)) {
       // The label was deleted or made unavailable in the meantime. Show all
       // tickets, so the new one does not seem lost.
@@ -375,7 +433,20 @@ export default function Board({
     return flowSequence[idx - 1];
   }
 
-  // Move a ticket to an adjacent column (used by both Advance and Back).
+  // Back and Advance.
+  const lastStep = useRef(0);
+  async function stepTo(ticket: Ticket, target: SequenceColumn) {
+    if (isPhone()) {
+      // The next ticket moves up under the finger; a double tap must not take it too.
+      if (Date.now() - lastStep.current < DOUBLE_TAP_MS) return;
+      lastStep.current = Date.now();
+    }
+    const done = moveToColumn(ticket, target);
+    focusOnPhone();
+    if (await done) setMessage(`${projectKey}-${ticket.number} moved to ${target.name}`);
+  }
+
+  // Move a ticket to an adjacent column. False if that could not be saved.
   async function moveToColumn(ticket: Ticket, target: SequenceColumn) {
     const targetVisible = columns.some((c) => c.id === target.id);
     const snapshot = columns;
@@ -414,6 +485,7 @@ export default function Board({
         message: "The change wasn't saved. The board has been restored.",
       });
     }
+    return ok;
   }
 
   async function deleteTicket(ticket: Ticket) {
@@ -423,6 +495,7 @@ export default function Board({
       confirmText: "Delete",
       danger: true,
     });
+    focusOnPhone(ok ? undefined : ticket.id);
     if (!ok) return;
     const snapshot = columns;
     setColumns((prev) =>
@@ -636,6 +709,8 @@ export default function Board({
 
   const allTickets = columns.flatMap((c) => c.tickets);
   const visibleCount = allTickets.filter(isVisible).length;
+  const countOf = (col: ColumnData) =>
+    filterId ? `${col.tickets.filter(isVisible).length} of ${col.tickets.length}` : col.tickets.length;
 
   return (
     <>
@@ -676,6 +751,9 @@ export default function Board({
           ? `${visibleCount} of ${allTickets.length} tickets shown`
           : `All ${allTickets.length} tickets shown`}
       </div>
+      <div role="status" className="visually-hidden">
+        {message}
+      </div>
       {filterLabel && visibleCount === 0 && (
         <div className="board-filter-empty">
           <span>{`No tickets on this board have the label "${filterLabel.name}".`}</span>
@@ -691,21 +769,46 @@ export default function Board({
         </div>
       )}
 
+      {/* Phones only, and it stays in view while scrolling (VSK-52). */}
+      <div className="column-bar">
+        <select
+          ref={columnRef}
+          aria-label="Column"
+          autoComplete="off"
+          value={phoneColumn.id}
+          onChange={(e) => changeColumn(e.target.value)}
+        >
+          {columns.map((c) => (
+            <option key={c.id} value={c.id}>
+              {`${c.name} (${countOf(c)})`}
+            </option>
+          ))}
+        </select>
+        <button
+          className="btn"
+          aria-label={`Add ticket to ${phoneColumn.name}`}
+          onClick={() => addTicket(phoneColumn.id)}
+        >
+          + Add ticket
+        </button>
+      </div>
+
       <div className="board" ref={boardRef}>
         {columns.map((col) => (
           <div
             key={col.id}
             data-col-id={col.id}
-            className={`column${overCol === col.id ? " drag-over" : ""}`}
+            className={`column${overCol === col.id ? " drag-over" : ""}${
+              col === phoneColumn ? "" : " phone-hidden"
+            }`}
           >
             <div className="column-title">
               <span>{col.name}</span>
-              <span className="column-count">
-                {filterId
-                  ? `${col.tickets.filter(isVisible).length} of ${col.tickets.length}`
-                  : col.tickets.length}
-              </span>
+              <span className="column-count">{countOf(col)}</span>
             </div>
+            {!col.tickets.some(isVisible) && (
+              <p className="column-empty">No tickets in this column.</p>
+            )}
 
             {groupClaudeLast(col.tickets, col.name).filter(isVisible).map((t) => {
               const isDragged = drag?.ticketId === t.id;
@@ -766,7 +869,10 @@ export default function Board({
                                   className="dropdown-backdrop"
                                   onClick={() => setOpenMenuId(null)}
                                 />
-                                <div className="ticket-menu">
+                                <div className="ticket-menu" ref={showWholeMenu}>
+                                  <div className="ticket-menu-title">
+                                    {projectKey}-{t.number}
+                                  </div>
                                   <button
                                     className="ticket-menu-item"
                                     disabled={!canUp}
@@ -792,7 +898,7 @@ export default function Board({
                                     disabled={!prev}
                                     onClick={() => {
                                       setOpenMenuId(null);
-                                      if (prev) moveToColumn(t, prev);
+                                      if (prev) stepTo(t, prev);
                                     }}
                                   >
                                     ← Back{prev ? ` to ${prev.name}` : ""}
@@ -802,7 +908,7 @@ export default function Board({
                                     disabled={!next}
                                     onClick={() => {
                                       setOpenMenuId(null);
-                                      if (next) moveToColumn(t, next);
+                                      if (next) stepTo(t, next);
                                     }}
                                   >
                                     Advance{next ? ` to ${next.name}` : ""} →
@@ -833,18 +939,22 @@ export default function Board({
                               <button
                                 className="move-btn back-btn"
                                 title={`Back to ${prev.name}`}
-                                onClick={() => moveToColumn(t, prev)}
+                                aria-label={`Back to ${prev.name}`}
+                                onClick={() => stepTo(t, prev)}
                               >
-                                ← Back
+                                ← <span className="wide-only">Back</span>
+                                <span className="phone-only">{prev.name}</span>
                               </button>
                             )}
                             {next && (
                               <button
                                 className="move-btn advance-btn"
                                 title={`Advance to ${next.name}`}
-                                onClick={() => moveToColumn(t, next)}
+                                aria-label={`Advance to ${next.name}`}
+                                onClick={() => stepTo(t, next)}
                               >
-                                Advance →
+                                <span className="wide-only">Advance</span>
+                                <span className="phone-only">{next.name}</span> →
                               </button>
                             )}
                           </div>
@@ -913,6 +1023,10 @@ export default function Board({
                 labels: updated.labels ?? t.labels,
               };
               updateTicket(boardTicket, newColumnId);
+              const newColumn = sequence.find((c) => c.id === newColumnId);
+              setMessage(
+                `${projectKey}-${t.number} ${newColumn ? `moved to ${newColumn.name}` : "saved"}`
+              );
               setFilterLabels((prev) => addLabels(prev, boardTicket.labels));
             }}
           />

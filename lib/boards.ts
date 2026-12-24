@@ -20,10 +20,19 @@ export function boardLabel(slug: string): string {
   return BOARDS.find((b) => b.slug === slug)?.label ?? slug;
 }
 
-/** Address of a board, optionally filtered by a label (VSK-49). */
-export function boardHref(projectId: string, board: string, labelId?: string | null): string {
-  const query = labelId ? `?label=${encodeURIComponent(labelId)}` : "";
-  return `/projects/${projectId}/board/${board}${query}`;
+/** Address of a board, optionally filtered by a label (VSK-49) and, for phones,
+ *  with the column that is shown (VSK-52). */
+export function boardHref(
+  projectId: string,
+  board: string,
+  labelId?: string | null,
+  columnId?: string | null
+): string {
+  const query = new URLSearchParams();
+  if (labelId) query.set("label", labelId);
+  if (columnId) query.set("column", columnId);
+  const search = query.toString();
+  return `/projects/${projectId}/board/${board}${search && `?${search}`}`;
 }
 
 // Default column set for a new project, in order. Each column belongs to one board.

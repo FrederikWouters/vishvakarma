@@ -24,7 +24,7 @@ let phone: boolean;
 const ticket = (id: string, columnId: string, number: number) => ({
   id, title: id, excerpt: null, order: number, number, columnId, labels: [],
 });
-async function render() {
+async function render(initialColumnId: string | null = null) {
   const names = { c1: "Open", c2: "Analysing", c3: "Analysed" };
   const sequence = Object.entries(names).map(([id, name]) => ({ id, name, board: "analysis" }));
   await act(async () =>
@@ -39,6 +39,7 @@ async function render() {
           sequence: [...sequence, { id: "d1", name: "To Develop", board: "development" }],
           labels: [],
           initialLabelId: null,
+          initialColumnId,
           initialColumns: sequence.map(({ id, name }, order) => ({
             id, name, order,
             tickets: id === "c2" ? [ticket("a", id, 1), ticket("b", id, 2)] : [],
@@ -112,4 +113,101 @@ describe("touching a ticket", () => {
     await act(async () => void pointer("pointercancel", window, "mouse", 60));
     expect(lifted()).toBe(false);
   });
+});
+
+const list = () => $<HTMLSelectElement>(".column-bar select");
+const shownColumns = () =>
+  [...host.querySelectorAll<HTMLElement>(".column:not(.phone-hidden)")].map((c) => c.dataset.colId);
+const click = async (el: HTMLElement) => {
+  await act(async () => el.click());
+  await wait();
+};
+const step = (id: string, name: string) => card(id).querySelector<HTMLElement>(`[aria-label="${name}"]`)!;
+const messages = () => [...host.querySelectorAll('[role="status"]')].map((e) => e.textContent).join();
+
+describe("the column list", () => {
+  it("shows the first column, or the one in the address", async () => {
+    await render();
+    expect(shownColumns()).toEqual(["c1"]);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render("c2");
+    expect(shownColumns()).toEqual(["c2"]);
+    expect([...list().options].map((o) => o.text)).toEqual(["Open (0)", "Analysing (2)", "Analysed (0)"]);
+  });
+
+  it("keeps the choice in the address, without a step in the history", async () => {
+    await render();
+    const steps = window.history.length;
+    await act(async () => {
+      list().value = "c2";
+      list().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(shownColumns()).toEqual(["c2"]);
+    expect(location.search).toBe("?column=c2");
+    expect(window.history.length).toBe(steps);
+  });
+});
+
+describe("Back and Advance", () => {
+  it("name the column, also across boards", async () => {
+    await render("c2");
+    expect(step("a", "Back to Open").textContent).toContain("Open");
+    await click(step("a", "Advance to Analysed"));
+    expect(step("a", "Advance to To Develop").textContent).toContain("To Develop");
+  });
+
+  it("ignore the second tap of a double tap, which would move the next ticket", async () => {
+    await render("c2");
+    await act(async () => {
+      step("a", "Advance to Analysed").click();
+    });
+    await click(step("b", "Advance to Analysed"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(messages()).toContain("VSK-1 moved to Analysed");
+    expect(document.activeElement).toBe(list());
+    await wait(500);
+    await click(step("b", "Advance to Analysed"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("follow every click on a wide screen, as before", async () => {
+    phone = false;
+    await render();
+    await act(async () => step("a", "Advance to Analysed").click());
+    await click(step("b", "Advance to Analysed"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("do not say that a ticket moved when it did not", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
+    await render("c2");
+    await click(step("a", "Advance to Analysed"));
+    expect(messages()).not.toContain("moved");
+    expect(host.textContent).toContain("Couldn't move ticket");
+  });
+});
+
+it("a new ticket goes in the shown column, comes into view and gets the focus", async () => {
+  const scrolled: Element[] = [];
+  Element.prototype.scrollIntoView = function () {
+    scrolled.push(this);
+  };
+  // jsdom has no layout; here everything counts as visible.
+  Object.defineProperty(HTMLElement.prototype, "offsetParent", { configurable: true, get: () => host });
+  const created = { id: "n", title: "New", order: 9, number: 9, columnId: "c2", labels: [] };
+  const post = vi.fn(async (_url: string, _init: RequestInit) => ({ ok: true, json: async () => created }));
+  vi.stubGlobal("fetch", post);
+  await render("c2");
+  await click($(".column-bar .btn"));
+  const input = $<HTMLInputElement>('[role="dialog"] input');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "New");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click($('[role="dialog"] .btn-primary'));
+  expect(JSON.parse(String(post.mock.calls[0][1].body)).columnId).toBe("c2");
+  expect(scrolled).toEqual([card("n")]);
+  expect(document.activeElement).toBe(card("n").querySelector(".ticket-menu-btn"));
+  expect(messages()).toContain("VSK-9 added");
 });
