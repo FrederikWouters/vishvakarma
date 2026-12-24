@@ -499,7 +499,16 @@ export default function TicketModal({
           <button className="btn" onClick={requestClose}>
             Cancel
           </button>
-          <button ref={saveRef} className="btn btn-primary" onClick={save} disabled={saving}>
+          <button
+            ref={saveRef}
+            className="btn btn-primary"
+            onClick={save}
+            // Holding Enter must not save again after each failed save (VSK-55).
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && e.repeat) e.preventDefault();
+            }}
+            disabled={saving}
+          >
             {saving ? "Saving…" : "Save"}
           </button>
         </div>

@@ -351,6 +351,17 @@ describe("saving", () => {
     expect(question()).toBe(true);
   });
 
+  it("does not save again while Enter is held down (VSK-55)", async () => {
+    await openTicket();
+    const enter = (repeat: boolean) =>
+      button("Save").dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", repeat, bubbles: true, cancelable: true })
+      );
+    // The browser turns a key press that is not stopped into a click.
+    expect(enter(false)).toBe(true);
+    expect(enter(true)).toBe(false);
+  });
+
   it("does not save without a typed label that could not be made", async () => {
     postLabel = async () => ({ ok: false });
     await openTicket();

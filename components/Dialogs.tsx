@@ -26,7 +26,7 @@ type ConfirmOpts = {
   confirmText?: string;
   cancelText?: string;
   danger?: boolean;
-  /** Focus starts on Cancel, and Enter never confirms by itself (VSK-54). */
+  /** The focus starts on Cancel (VSK-54). */
   cancelFirst?: boolean;
 };
 type AlertOpts = { title: string; message?: string; confirmText?: string };
@@ -122,11 +122,9 @@ function DialogHost({ state, close }: { state: DialogState; close: () => void })
         e.stopImmediatePropagation();
         if (!e.repeat) cancel();
       }
-      if (e.key === "Enter" && state.kind !== "prompt" && !cancelFirst) {
-        // The same key press must not reach the button that gets the focus next.
-        e.preventDefault();
-        accept();
-      }
+      // Enter works like a click on the focused button; the browser does that. A
+      // key still held down from before must not answer the question (VSK-55).
+      if (e.key === "Enter" && e.repeat) e.preventDefault();
     }
     window.addEventListener("keydown", onKey, true);
     (state.kind === "prompt" ? inputRef : cancelFirst ? cancelRef : confirmRef).current?.focus();
