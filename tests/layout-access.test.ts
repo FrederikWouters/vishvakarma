@@ -10,6 +10,8 @@ vi.mock("next/headers", () => ({
     get: (name: string) => (name === "vsk_session" && cookie ? { name, value: cookie } : undefined),
   }),
 }));
+// next/font only works inside a Next.js build.
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "" }) }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/login" }));
 
 import RootLayout from "@/app/layout";
