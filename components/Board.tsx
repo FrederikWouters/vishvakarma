@@ -62,7 +62,7 @@ const EDGE_BAND = 48; // px from an edge that triggers auto-scroll
 const SCROLL_SPEED = 14; // px per frame while auto-scrolling
 const SNAP_MS = 150; // settle animation on drop
 
-const DOUBLE_TAP_MS = 500; // a second tap on Back/Advance within this is an accident
+const DOUBLE_TAP_MS = 500; // after a move, a second tap within this is an accident
 
 type DragState = {
   ticketId: string;
@@ -403,9 +403,13 @@ export default function Board({
 
   // Non-drag reorder within a lane (⋯-menu Move up/down) — the keyboard-reachable
   // alternative to dragging required by WCAG 2.5.7.
+  // When a ticket was last moved on a phone, to ignore the second tap of a double tap.
+  const lastStep = useRef(0);
+
   async function moveTicketWithin(columnId: string, ticketId: string, dir: "up" | "down") {
     const plan = planMove(columns, columnId, ticketId, dir, isVisible);
     if (!plan) return;
+    if (isPhone()) lastStep.current = Date.now();
     // The menu closes with the move; give focus back to its button (WCAG 2.4.3).
     const focusOptions = () =>
       boardRef.current
@@ -434,7 +438,6 @@ export default function Board({
   }
 
   // Back and Advance.
-  const lastStep = useRef(0);
   async function stepTo(ticket: Ticket, target: SequenceColumn) {
     if (isPhone()) {
       // The next ticket moves up under the finger; a double tap must not take it too.
@@ -807,7 +810,9 @@ export default function Board({
               <span className="column-count">{countOf(col)}</span>
             </div>
             {!col.tickets.some(isVisible) && (
-              <p className="column-empty">No tickets in this column.</p>
+              <p className="column-empty">
+                {filterId ? "No tickets with this label in this column." : "No tickets in this column."}
+              </p>
             )}
 
             {groupClaudeLast(col.tickets, col.name).filter(isVisible).map((t) => {
@@ -842,6 +847,8 @@ export default function Board({
                         // Don't open the modal when clicking a button (⋯ menu,
                         // Back/Advance) or while the options menu is open.
                         if ((e.target as HTMLElement).closest("button")) return;
+                        // The second tap of a double tap that moved a ticket.
+                        if (Date.now() - lastStep.current < DOUBLE_TAP_MS) return;
                         if (openMenuId) return;
                         openTicket(t.id);
                       }}

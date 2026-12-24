@@ -205,7 +205,63 @@ describe("the wide layout", () => {
   });
 });
 
+describe("while the layout changes", () => {
+  const typeLabel = (name: string) => change($<HTMLInputElement>(".modal-newlabel input"), name);
+
+  it("keeps a typed label name in view, because Save adds it", async () => {
+    phone = false;
+    await render();
+    await typeLabel("urgent");
+    await setPhone(true);
+    expect($<HTMLInputElement>(".modal-newlabel input").value).toBe("urgent");
+    await click(button("Labels")); // cannot hide it either
+    expect($(".modal-newlabel")).not.toBeNull();
+    await typeLabel("");
+    expect($(".modal-newlabel")).not.toBeNull(); // not while the user is in it
+    await click(button("Labels"));
+    expect($(".modal-newlabel")).toBeNull();
+  });
+
+  it("puts the focus back in the window after a question, although the field is gone", async () => {
+    phone = false;
+    await render();
+    const input = $<HTMLInputElement>("input.modal-input");
+    await change(input, "Other");
+    await click($('.modal [aria-label="Close"]'));
+    await setPhone(true);
+    await click(button("Keep editing"));
+    expect(document.activeElement).toBe($(".ticket-window"));
+  });
+});
+
 describe("the visible part of the screen", () => {
+  it("brings the typed line into view for the keyboard, but not for zooming", async () => {
+    // jsdom has no layout.
+    Range.prototype.getClientRects = () => [new DOMRect()] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    const area = Object.assign(new EventTarget(), { height: 640, offsetTop: 0, scale: 1 });
+    vi.stubGlobal("visualViewport", area);
+    await render();
+    await click(button("Edit"));
+    let scrolls = 0;
+    const { editor: tiptap } = editor() as unknown as { editor: import("@tiptap/react").Editor };
+    tiptap.on("transaction", ({ transaction }) => {
+      if (transaction.scrolledIntoView) scrolls++;
+    });
+    await act(async () => editor().focus());
+    const resize = async (values: object) => {
+      scrolls = 0;
+      Object.assign(area, values);
+      await act(async () => void area.dispatchEvent(new Event("resize")));
+      return scrolls;
+    };
+    expect(await resize({ height: 340 })).toBe(1); // the keyboard opens
+    expect(await resize({ height: 212.5, scale: 1.6 })).toBe(0);
+    expect(await resize({ height: 212.5, scale: 1.6 })).toBe(0); // the last event of a zoom
+    expect(await resize({ height: 340, scale: 1 })).toBe(0);
+    expect(await resize({ height: 640 })).toBe(1);
+  });
+
   it("follows the keyboard, but not zooming in", async () => {
     const area = Object.assign(new EventTarget(), { height: 640, offsetTop: 0, scale: 1 });
     vi.stubGlobal("visualViewport", area);

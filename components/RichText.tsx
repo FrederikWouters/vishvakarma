@@ -212,7 +212,15 @@ export function RichTextEditor({
   useEffect(() => {
     const area = window.visualViewport;
     if (!editor || !area) return;
+    // Zooming also resizes this area, but the place to read is then up to the user
+    // (WCAG 1.4.4). Times the scale, the height only changes for the keyboard or
+    // for turning the phone.
+    const unzoomed = () => area.height * area.scale;
+    let height = unzoomed();
     const onResize = () => {
+      const before = height;
+      height = unzoomed();
+      if (Math.abs(height - before) < 2) return; // rounding
       if (editor.isFocused && isPhone()) editor.commands.scrollIntoView();
     };
     area.addEventListener("resize", onResize);

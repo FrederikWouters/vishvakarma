@@ -184,6 +184,8 @@ export default function TicketModal({
     const field = phone ? titleRef.current : titleAreaRef.current;
     const inTitle = !!field && field === active;
     if (inTitle) titleCaret.current = [field.selectionStart ?? 0, field.selectionEnd ?? 0];
+    // Save also adds a typed label name, so that must stay in view.
+    if (phone && newName.trim()) setLabelsOpen(true);
     if (phone && (inTitle || descRef.current?.contains(active))) setEditing(true);
   }
   useLayoutEffect(() => {
@@ -278,7 +280,8 @@ export default function TicketModal({
     asking.current = false;
     if (discard) return leave();
     onKeepOpen();
-    (focused instanceof HTMLElement && focused !== document.body
+    // The field can be gone, if a phone was folded during the question.
+    (focused instanceof HTMLElement && focused !== document.body && focused.isConnected
       ? focused
       : (titleRef.current ?? modalRef.current)
     )?.focus();
@@ -654,7 +657,7 @@ export default function TicketModal({
               <button
                 className="btn"
                 aria-expanded={labelsOpen}
-                onClick={() => setLabelsOpen((open) => !open)}
+                onClick={() => setLabelsOpen((open) => !open || newName.trim() !== "")}
               >
                 Labels <span aria-hidden>{labelsOpen ? "▴" : "▾"}</span>
               </button>

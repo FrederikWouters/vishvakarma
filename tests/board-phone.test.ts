@@ -24,7 +24,7 @@ let phone: boolean;
 const ticket = (id: string, columnId: string, number: number) => ({
   id, title: id, excerpt: null, order: number, number, columnId, labels: [],
 });
-async function render(initialColumnId: string | null = null) {
+async function render(initialColumnId: string | null = null, initialLabelId: string | null = null) {
   const names = { c1: "Open", c2: "Analysing", c3: "Analysed" };
   const sequence = Object.entries(names).map(([id, name]) => ({ id, name, board: "analysis" }));
   await act(async () =>
@@ -37,8 +37,8 @@ async function render(initialColumnId: string | null = null) {
           projectKey: "VSK",
           board: "analysis",
           sequence: [...sequence, { id: "d1", name: "To Develop", board: "development" }],
-          labels: [],
-          initialLabelId: null,
+          labels: [{ id: "l1", name: "bug", color: "#ef4444" }],
+          initialLabelId,
           initialColumnId,
           initialColumns: sequence.map(({ id, name }, order) => ({
             id, name, order,
@@ -64,6 +64,7 @@ beforeEach(() => {
   }));
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({}) })));
   document.elementFromPoint = () => null;
+  Element.prototype.scrollIntoView = () => {};
   window.history.pushState(null, "", "/projects/p/board/analysis");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -136,6 +137,16 @@ describe("the column list", () => {
     expect([...list().options].map((o) => o.text)).toEqual(["Open (0)", "Analysing (2)", "Analysed (0)"]);
   });
 
+  it("says why a column is empty when there is a filter", async () => {
+    await render("c1");
+    const text = () => $(".column:not(.phone-hidden) .column-empty").textContent;
+    expect(text()).toBe("No tickets in this column.");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render("c2", "l1");
+    expect(text()).toBe("No tickets with this label in this column.");
+  });
+
   it("keeps the choice in the address, without a step in the history", async () => {
     await render();
     const steps = window.history.length;
@@ -169,6 +180,27 @@ describe("Back and Advance", () => {
     await wait(500);
     await click(step("b", "Advance to Analysed"));
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("do not open the next ticket with the second tap, but do with a later one", async () => {
+    await render("c2");
+    await act(async () => step("a", "Advance to Analysed").click());
+    await click(card("b").querySelector<HTMLElement>(".ticket-title")!);
+    expect(opened).toEqual([]);
+    await wait(500);
+    await click(card("b").querySelector<HTMLElement>(".ticket-title")!);
+    expect(opened).toContain("b");
+  });
+
+  it("nor do Move up and Move down, which are on top of the tickets", async () => {
+    await render("c2");
+    await click(card("a").querySelector<HTMLElement>(".ticket-menu-btn")!);
+    const down = [...host.querySelectorAll<HTMLElement>(".ticket-menu-item")].find((b) =>
+      b.textContent!.includes("Move down")
+    )!;
+    await click(down);
+    await click(card("b").querySelector<HTMLElement>(".ticket-title")!);
+    expect(opened).toEqual([]);
   });
 
   it("follow every click on a wide screen, as before", async () => {
