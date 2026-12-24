@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { THEMES, type ThemeId } from "@/lib/theme";
+import { useEffect, useRef, useState } from "react";
+import { THEMES, themeFromCookies, type ThemeId } from "@/lib/theme";
 import { useDialogs } from "./Dialogs";
 
 async function save(theme: ThemeId): Promise<boolean> {
@@ -23,16 +23,29 @@ export default function ThemeSettings({ initialTheme }: { initialTheme: ThemeId 
   const dialogs = useDialogs();
   const [theme, setTheme] = useState<ThemeId>(initialTheme);
   const saved = useRef<ThemeId>(initialTheme);
-  const latest = useRef<ThemeId>(initialTheme);
+  const choices = useRef(0); // counts the choices, to know if one is the latest
   const queue = useRef<Promise<unknown>>(Promise.resolve());
 
   function show(next: ThemeId) {
-    latest.current = next;
     setTheme(next);
     document.documentElement.dataset.theme = next;
   }
 
+  // "Back" can show this page as it was left. ThemeSync then updates the colours;
+  // the chosen option and the stored theme must follow.
+  useEffect(() => {
+    function onShow(e: PageTransitionEvent) {
+      if (!e.persisted) return;
+      choices.current++;
+      saved.current = themeFromCookies(document.cookie);
+      setTheme(saved.current);
+    }
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+
   function choose(next: ThemeId, input: HTMLElement) {
+    const choice = ++choices.current;
     show(next);
     // One save at a time: after quick changes the last choice is what is kept.
     queue.current = queue.current.then(async () => {
@@ -40,7 +53,7 @@ export default function ThemeSettings({ initialTheme }: { initialTheme: ThemeId 
         saved.current = next;
         return;
       }
-      if (latest.current !== next) return; // a newer choice is on its way
+      if (choice !== choices.current) return; // a newer choice is on its way
       show(saved.current);
       await dialogs.alert({
         title: "Couldn't save theme",

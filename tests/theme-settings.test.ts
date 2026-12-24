@@ -18,6 +18,8 @@ let sent: string[];
 const shown = () => document.documentElement.dataset.theme;
 const radio = (theme: string) => box.querySelector<HTMLInputElement>(`input[value="${theme}"]`)!;
 const choose = (theme: string) => act(async () => radio(theme).click());
+const pageshow = (persisted: boolean) =>
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
 const answer = (ok: boolean) => act(async () => answers.shift()!(ok));
 
 beforeEach(async () => {
@@ -90,15 +92,40 @@ describe("ThemeSettings", () => {
   });
 });
 
+describe("ThemeSettings, unusual order", () => {
+  it("ends on the theme that is stored when an earlier quick choice fails", async () => {
+    await choose("drafting-table");
+    await choose("dark");
+    await choose("drafting-table");
+    await answer(false);
+    expect(shown()).toBe("drafting-table");
+    expect(document.querySelector(".dialog-title")).toBeNull();
+    await answer(true);
+    await answer(true);
+    expect(sent).toEqual(["drafting-table", "dark", "drafting-table"]);
+    expect(shown()).toBe("drafting-table");
+    expect(radio("drafting-table").checked).toBe(true);
+  });
+
+  it("shows the stored choice when Back restores an old Settings page", async () => {
+    document.cookie = "vsk_theme=drafting-table";
+    await act(async () => pageshow(true));
+    expect(radio("drafting-table").checked).toBe(true);
+    // The restored theme is also what a failed save goes back to.
+    await choose("dark");
+    await answer(false);
+    expect(shown()).toBe("drafting-table");
+    document.cookie = "vsk_theme=; Max-Age=0";
+  });
+});
+
 describe("ThemeSync", () => {
   it("updates a page restored by Back, and leaves a fresh page alone", async () => {
     await act(async () => root.render(createElement(ThemeSync)));
     document.cookie = "vsk_theme=drafting-table";
-    const show = (persisted: boolean) =>
-      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
-    show(false);
+    pageshow(false);
     expect(shown()).toBe("dark");
-    show(true);
+    pageshow(true);
     expect(shown()).toBe("drafting-table");
     document.cookie = "vsk_theme=; Max-Age=0";
   });
