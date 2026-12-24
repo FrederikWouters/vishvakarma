@@ -37,6 +37,11 @@ export default async function RootLayout({
       <body>
         <ThemeSync />
         <header className="topbar">
+          {projects && (
+            <button className="menu-open" popoverTarget="project-menu">
+              <span aria-hidden>☰</span> Projects
+            </button>
+          )}
           <a href="/" className="brand">
             Vishvakarma
           </a>

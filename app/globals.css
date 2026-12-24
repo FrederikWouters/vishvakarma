@@ -114,7 +114,21 @@ main {
 }
 
 /* Sidebar */
+/* Its button in the top bar and its own head are for phones only (VSK-52). */
+.menu-open,
+.sidebar-head {
+  display: none;
+}
 .sidebar {
+  /* It is a popover for the phone layout. Undo what browsers do to those. */
+  display: block;
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  color: inherit;
+  border: none;
+
   flex: 0 0 240px;
   border-right: 1px solid var(--border);
   background: var(--panel);
@@ -1570,21 +1584,74 @@ html[data-theme="drafting-table"] body {
   content: "▾";
 }
 
-/* ── Narrow screens (VSK-49) ───────────────────────────────────── */
-/* The sidebar's fixed width leaves no room for the content on a phone, so it
-   goes above the content (WCAG 1.4.10 reflow). */
-@media (max-width: 720px) {
+/* ── Phones (VSK-49, VSK-5, VSK-52) ────────────────────────────── */
+/* Narrow screens, and phones held sideways. Same condition as lib/phone.ts. */
+@media (max-width: 720px), (max-height: 500px) and (pointer: coarse) {
   .shell {
     flex-direction: column;
   }
-  .sidebar {
-    flex: none;
-    max-height: 40vh;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
   main {
-    padding: 16px;
+    padding: 12px;
+  }
+  .topbar {
+    padding: 0 2px;
+  }
+  .topbar .brand {
+    display: block;
+    min-width: 0;
+    padding: 0 6px;
+    overflow: hidden;
+    font-size: 17px;
+    line-height: 44px;
+    text-overflow: ellipsis;
+  }
+  .topbar-link {
+    padding: 0 8px;
+  }
+
+  /* The project menu slides over the page. */
+  .menu-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    padding: 0 8px;
+    background: none;
+    color: inherit;
+    font-size: 15px;
+  }
+  .sidebar {
+    display: none;
+  }
+  .sidebar:popover-open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    padding: 0 10px 12px;
+    overscroll-behavior: contain;
+    /* The dark area next to the menu is its border, so the menu itself gets a tap
+       there. On a ::backdrop the tap would also reach the page behind it. */
+    border-right: calc(100vw - min(300px, 85vw)) solid var(--backdrop);
+    background-clip: padding-box;
+  }
+  .sidebar-head {
+    display: flex;
+    align-items: center;
+    position: sticky;
+    top: 0;
+    padding-left: 10px;
+    background: inherit;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  /* The page behind an open menu or window does not scroll along. */
+  body:has(.modal-backdrop, .dropdown-backdrop),
+  body:has(:popover-open) {
+    overflow: hidden;
   }
   /* The three tabs fit on one line at 360px. */
   .board-tab {
@@ -1686,5 +1753,21 @@ html[data-theme="drafting-table"] body {
     height: 44px;
     padding: 7px;
     background-clip: content-box;
+  }
+}
+
+/* ── Phones held sideways (VSK-52) ─────────────────────────────── */
+@media (max-height: 500px) and (pointer: coarse) {
+}
+
+/* Browsers from before 2023 or 2024 have no popover. They keep the project menu
+   above the content, as in VSK-49. */
+@supports not selector(:popover-open) {
+  .menu-open,
+  .sidebar-head {
+    display: none !important;
+  }
+  .sidebar {
+    display: block !important;
   }
 }

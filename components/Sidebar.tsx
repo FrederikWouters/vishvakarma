@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { BOARDS } from "@/lib/boards";
+import { usePhone } from "@/lib/phone";
 
 export type SidebarProject = { id: string; name: string; key: string };
 
@@ -20,6 +21,7 @@ export default function Sidebar({ projects }: { projects: SidebarProject[] }) {
     activeProjectId ? { [activeProjectId]: true } : {}
   );
   const hydrated = useRef(false);
+  const menuRef = useRef<HTMLElement>(null);
 
   // After mount: load the persisted open/closed state, dropping ids for
   // projects that no longer exist.
@@ -60,12 +62,46 @@ export default function Sidebar({ projects }: { projects: SidebarProject[] }) {
     }
   }, [expanded]);
 
+  // An open menu does not belong in the wide layout, for example on a foldable
+  // phone that is opened.
+  const phone = usePhone();
+  useEffect(() => {
+    if (!phone) menuRef.current?.hidePopover?.();
+  }, [phone]);
+
   function toggle(id: string) {
     setExpanded((prev) => ({ ...prev, [id]: !(prev[id] ?? false) }));
   }
 
   return (
-    <aside className="sidebar">
+    // On a phone this is a menu that the button in the top bar opens (VSK-52). The
+    // browser's own popover does the work: on top of the page, closing with Escape,
+    // and giving the focus back. On a wide screen the styles always show it.
+    <aside
+      ref={menuRef}
+      id="project-menu"
+      className="sidebar"
+      popover="auto"
+      aria-label="Projects"
+      onClick={(e) => {
+        // The dark area next to the menu is its border. After a link: otherwise the
+        // menu is still open when Back restores this page.
+        const menu = e.currentTarget;
+        const beside = e.target === menu && e.clientX > menu.clientWidth;
+        if (beside || (e.target as HTMLElement).closest("a")) menu.hidePopover?.();
+      }}
+    >
+      <div className="sidebar-head">
+        <span>Projects</span>
+        <button
+          className="modal-close"
+          popoverTarget="project-menu"
+          popoverTargetAction="hide"
+          aria-label="Close"
+        >
+          ×
+        </button>
+      </div>
       <a href="/" className={`sidebar-home${pathname === "/" ? " active" : ""}`}>
         All projects
       </a>
